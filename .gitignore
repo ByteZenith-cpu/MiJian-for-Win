@@ -1,0 +1,14 @@
+*.spec
+*.dpapi
+*.pem
+*.key
+*.exe
+*.sig
+*.log
+dist/
+build/
+__pycache__/
+*.p12
+.env
+
+.venv/
