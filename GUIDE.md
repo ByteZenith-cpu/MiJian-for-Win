@@ -2,7 +2,7 @@
 
 ## 安装
 
-下载 [MiJian-Setup.exe](https://github.com/zhaomengliu666-debug/MiJian-for-Win/blob/windows-beta/MiJian-Setup.exe?raw=true)。浏览器若显示 GitHub 文件详情，选择 Download raw file。私有链接需要登录有权限的账号。
+下载 [MiJian-Setup.exe](https://github.com/ByteZenith-cpu/MiJian-for-Win/blob/windows-beta/MiJian-Setup.exe?raw=true)。浏览器若显示 GitHub 文件详情，选择 Download raw file。下载和检查更新均无需登录。
 
 使用 Windows 10 或 11 的 64 位电脑，双击安装程序，按需保留「在桌面创建快捷方式」，点击「安装并打开」。无需管理员权限。程序默认安装到当前用户的 `%LOCALAPPDATA%\Programs\MiJian`。此测试包没有 Windows Authenticode 发布者证书。若出现未知发布者提示，请先核实来源与签名清单，不要关闭系统安全防护。
 
@@ -32,7 +32,7 @@
 
 ## 更新、卸载与常见问题
 
-- 「设置与更新 → 检查更新」。有新版时核对版本说明，点击安装并重启。需要有仓库访问权限的 Git for Windows 或可用的 Codex Git 环境。无法连接时仍可用原版本离线收发，或登录仓库手动下载新版安装包，退出旧程序再安装。
+- 「设置与更新 → 检查更新」。有新版时核对版本说明，点击安装并重启。需要能访问 GitHub 与 raw.githubusercontent.com。无法连接时仍可用原版本离线收发，或打开仓库手动下载新版安装包，退出旧程序再安装。
 - OCR 报错时，在 Windows 语言设置中检查简体中文的光学字符识别组件。标题被遮挡、群聊、特殊表情和英文单字母都可能影响识别。可以随时在「通讯录」选择收件人手动写信。快捷键被其他软件占用时首页会显示提示。
 - 在 Windows「设置 → 应用 → 已安装的应用」中卸载。卸载保留本机账号和通讯录。数据文件位于 `%LOCALAPPDATA%\MiJian\account.dpapi`，绑定当前 Windows 用户，单独复制它不等于可迁移备份。不要删除，丢失后可能无法解密旧消息。
 - 此版不防恶意输入法、同一用户下的恶意程序、屏幕截图、重放或长期私钥泄露。不提供匿名、群聊、前向保密或历史消息恢复。

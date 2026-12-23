@@ -92,7 +92,7 @@ class App:
             if kind=='checked':
                 self.busy=False;self.status,self.item=v
                 if self.page=='设置与更新':self.settings()
-                if self.item and not self.writer and mb.askyesno('发现新版','密笺 '+self.item[0]['version']+'\n'+self.item[0]['notes']+'\n\n更新包已验签。立即重启安装？',parent=self.r):self.install()
+                if self.item and not (self.writer and self.writer.winfo_exists()) and mb.askyesno('发现新版','密笺 '+self.item[0]['version']+'\n'+self.item[0]['notes']+'\n\n更新包已验签。立即重启安装？',parent=self.r):self.install()
         count=u.GetClipboardSequenceNumber()
         if count!=self.last:
             self.last=count
@@ -284,7 +284,7 @@ class App:
         button(p,'立即隐藏',w.destroy).pack(side='right')
         w.after(15000,w.destroy)
     def settings(self):
-        self.layout('设置与更新','密笺 Windows  '+VERSION+'    ·    私有测试通道')
+        self.layout('设置与更新','密笺 Windows  '+VERSION+'    ·    公开测试通道')
         p=self.panel()
         def toggle(title,key):
             var=tk.BooleanVar(value=self.st.data[key])
@@ -297,7 +297,7 @@ class App:
         toggle('启动时检查更新','updates')
         p=self.panel();text(p,'在线更新',18,True).pack(fill='x')
         text(p,self.status,14,False,BLUE,wraplength=500).pack(fill='x',pady=10)
-        text(p,'通过 Git 获取私有仓库的版本，校验签名后再安装。\n更新不会替换本机身份和通讯录。',14,False,GRAY).pack(fill='x')
+        text(p,'从 GitHub 下载更新，校验签名后再安装。\n更新不会替换本机身份和通讯录。',14,False,GRAY).pack(fill='x')
         b=button(p,'安装并重启' if self.item else '检查更新',self.install if self.item else lambda:self.check(True),True)
         b.pack(anchor='w',pady=(15,0))
         if self.busy:b.config(state='disabled')
@@ -309,7 +309,7 @@ class App:
             try:
                 item=upgrade.check(force=force)
                 status='已是最新版本  '+VERSION if not item else '新版 '+item[0]['version']+'  ·  '+item[0]['notes']
-            except Exception as e:status=str(e) if isinstance(e,ValueError) else '连接失败，请确认 Git 和网络可用';item=None
+            except Exception as e:status=str(e) if isinstance(e,ValueError) else '网络连接失败，请稍后重试';item=None
             self.events.put(('checked',(status,item)))
         start(work)
     def install(self):
@@ -321,7 +321,7 @@ def main():
     u.SetProcessDPIAware()
     if sys.argv[1:2]==['--replace']:
         try:upgrade.replace(sys.argv[2])
-        except Exception:mb.showerror('更新中断','无法完成替换，旧版仍可使用。请从私有仓库下载新版。')
+        except Exception:mb.showerror('更新中断','无法完成替换，旧版仍可使用。请从项目主页下载新版。')
         return
     if sys.argv[1:2]==['--selftest']:
         import checks

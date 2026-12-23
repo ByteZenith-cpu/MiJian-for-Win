@@ -6,9 +6,9 @@
 
 在独立窗口写信，在微信里发送密文。
 
-**Windows 10 / 11 x64**　·　**1.0.0 测试版**　·　**MIT**
+**Windows 10 / 11 x64**　·　**1.0.1 测试版**　·　**MIT**
 
-[下载 Windows 安装程序](https://github.com/zhaomengliu666-debug/MiJian-for-Win/blob/windows-beta/MiJian-Setup.exe?raw=true)　 · 　[使用指南](GUIDE.md)　 · 　[更新通道](https://github.com/zhaomengliu666-debug/MiJian-for-Win/tree/windows-beta)
+[下载 Windows 安装程序](https://github.com/ByteZenith-cpu/MiJian-for-Win/raw/refs/heads/windows-beta/MiJian-Setup.exe)　 · 　[使用指南](GUIDE.md)　 · 　[更新通道](https://github.com/ByteZenith-cpu/MiJian-for-Win/tree/windows-beta)
 
 </div>
 
@@ -33,11 +33,11 @@
 
 - 识别可见标题，不读取微信账号 ID、数据库或聊天记录。OCR 可能误读，同名、截断、群聊、窗口布局变化都可能导致选错人。**写信前检查收件人，发送前检查微信窗口。**
 - 已核对的联系人才可尝试自动粘贴。未核对时只复制密文。识别失败可从通讯录手动写信。别把明文先打进微信。
-- 收发使用本机 HPKE，消息无需经过密笺服务器。启动时默认检查更新，可关闭。更新使用有权访问本仓库的 Git 登录。私钥和联系人由 Windows 当前用户的 DPAPI 保护。
+- 收发使用本机 HPKE，消息无需经过密笺服务器。启动时默认检查更新，可关闭。更新由 HTTPS 获取并核对签名，不需要登录 GitHub。私钥和联系人由 Windows 当前用户的 DPAPI 保护。
 - 已做跨平台测试向量、模拟中文标题、快捷键注册、程序打包和更新签名测试。尚未验证真实微信会话切换与回填，未完成独立安全审计。请先用普通测试消息。
 
 ## 开发与许可
 
 [发布新版与验签](PUBLISH.md) · [MIT 正文](LICENSE) · [GPL 和第三方许可说明](LICENSES.md) · [随包声明](NOTICE.txt)
 
-自有代码采用 MIT。当前仓库为私有测试仓库。安卓和 iOS 工程仍保留在[原仓库](https://github.com/zhaomengliu666-debug/MiJian-iOS)。
+自有代码采用 MIT。欢迎在 Issues 中反馈问题。请勿附上真实聊天内容、身份文件或密钥。
