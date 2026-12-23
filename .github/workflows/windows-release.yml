@@ -1,0 +1,45 @@
+name: Windows Release
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify signed binaries and publish installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="https://github.com/$REPO.git"
+          git clone -q --depth 1 --branch windows-beta "$repo" channel
+          git clone -q --depth 1 --branch "$TAG" "$repo" source
+          python3 - <<'PY'
+          import ast, pathlib, base64, os, json, hashlib, subprocess
+          p = pathlib.Path("channel")
+          key = ast.literal_eval(pathlib.Path("source/trust.py").read_text().split("=",1)[1])
+          pathlib.Path("key.pem").write_text(key)
+          pathlib.Path("signature.bin").write_bytes(base64.b64decode((p/"version.sig").read_bytes()))
+          subprocess.run(["openssl","pkeyutl","-verify","-pubin","-inkey","key.pem","-rawin","-in","channel/version.json","-sigfile","signature.bin"],check=True)
+          m = json.loads((p/"version.json").read_bytes())
+          if m["app"]!="mijian-windows-x64" or "v"+m["version"]!=os.environ["TAG"]: raise ValueError("Version mismatch")
+          sums=[]
+          for name,field in [("MiJian-Setup.exe","setup_sha256"),("MiJian.exe","sha256")]:
+              data=(p/name).read_bytes()
+              if hashlib.sha256(data).hexdigest()!=m[field]: raise ValueError("Hash mismatch")
+              sums.append(m[field]+"  "+name)
+          pathlib.Path("SHA256SUMS.txt").write_text("\n".join(sums)+"\n")
+          PY
+          minor="$(echo "${TAG#v}" | cut -d. -f1-2)"
+          gh release create "$TAG" --repo "$REPO" --verify-tag --latest \
+            --title "密笺 for Win $minor · $TAG" --notes-file source/RELEASE.md \
+            channel/MiJian-Setup.exe channel/MiJian.exe SHA256SUMS.txt channel/version.json channel/version.sig
