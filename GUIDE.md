@@ -2,7 +2,7 @@
 
 ## 安装
 
-下载 [MiJian-Setup.exe](https://github.com/ByteZenith-cpu/MiJian-for-Win/blob/windows-beta/MiJian-Setup.exe?raw=true)。浏览器若显示 GitHub 文件详情，选择 Download raw file。下载和检查更新均无需登录。
+下载 [MiJian-Setup.exe](https://github.com/ByteZenith-cpu/MiJian-for-Win/releases/latest/download/MiJian-Setup.exe)。下载和检查更新均无需登录。
 
 使用 Windows 10 或 11 的 64 位电脑，双击安装程序，按需保留「在桌面创建快捷方式」，点击「安装并打开」。无需管理员权限。程序默认安装到当前用户的 `%LOCALAPPDATA%\Programs\MiJian`。此测试包没有 Windows Authenticode 发布者证书。若出现未知发布者提示，请先核实来源与签名清单，不要关闭系统安全防护。
 

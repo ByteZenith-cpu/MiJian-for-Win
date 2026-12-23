@@ -8,7 +8,7 @@
 
 **Windows 10 / 11 x64**　·　**1.0.1 测试版**　·　**MIT**
 
-[下载 Windows 安装程序](https://github.com/ByteZenith-cpu/MiJian-for-Win/raw/refs/heads/windows-beta/MiJian-Setup.exe)　 · 　[使用指南](GUIDE.md)　 · 　[更新通道](https://github.com/ByteZenith-cpu/MiJian-for-Win/tree/windows-beta)
+[下载 Windows 安装程序](https://github.com/ByteZenith-cpu/MiJian-for-Win/releases/latest/download/MiJian-Setup.exe)　 · 　[使用指南](GUIDE.md)　 · 　[全部发行版](https://github.com/ByteZenith-cpu/MiJian-for-Win/releases)
 
 </div>
 

@@ -52,3 +52,14 @@ Get-FileHash .\MiJian-Setup.exe -Algorithm SHA256
 ```
 
 若要建立自己的独立分发渠道，请先在分叉项目中修改 upgrade.py 的仓库地址，再单独建立新的发布身份并向自己的测试者重新分发。不要复用他人的签名私钥。
+
+## 给新用户发布 GitHub Release
+
+先更新 RELEASE.md 里的发行说明，推送 main，按前述步骤发布同一版本的 windows-beta。核对版本号后，在项目根目录单独推送标签。下面以 1.0.2 为例。
+
+~~~powershell
+git tag v1.0.2
+git push origin refs/tags/v1.0.2
+~~~
+
+GitHub Actions 的 Windows Release 会核对标签、清单签名和两个 EXE 的 SHA-256，再把安装版、免安装版、摘要与签名发布到 Releases。若 Actions 无运行记录，手动点 Run workflow，切换到 Tags 并选择对应版本标签，勿选 main 分支。首页的下载链接会自动指向 Latest。不要对已发布的同一标签重复运行；修复后递增版本。
