@@ -3,6 +3,7 @@ import asyncio,threading
 import tkinter as tk
 from PIL import ImageTk,Image
 import desktop as d
+import shortcuts as sc
 from core import match,seal,card,need
 
 BLUE='#272CC4'
@@ -103,7 +104,9 @@ class InputBar:
         t=self.draft
         t.pack(fill='x',padx=8,pady=(8,0),before=head)
         head.pack_configure(pady=(5,6))
-        self.action=tk.Button(head,text='加密   Ctrl + Enter',command=self.send,
+        self.send_key=app.shortcuts['S']
+        self.key_hint='' if self.send_key==sc.OFF else '  '+app.key_label('S')
+        self.action=tk.Button(head,text='加密'+self.key_hint,command=self.send,
                              font=(FONT,-13,'bold'),bg=BLUE,fg=WHITE,activebackground='#1E229E',
                              activeforeground=WHITE,relief='flat',cursor='hand2',padx=9,pady=1,
                              state='disabled',disabledforeground='#C7CBFF',bd=0)
@@ -113,8 +116,7 @@ class InputBar:
         self.counter=label(w,'',12)
         w.bind('<Escape>',self.cancel)
         w.protocol('WM_DELETE_WINDOW',self.cancel)
-        t.bind('<Control-Return>',self.send)
-        t.bind('<Control-KP_Enter>',self.send)
+        t.bind('<KeyPress>',self.on_key)
         t.bind('<<Modified>>',self.changed)
         for event in ('<<Copy>>','<<Cut>>'):
             t.bind(event,lambda e:'break')
@@ -124,6 +126,10 @@ class InputBar:
         else:self.no_match('请选择收件人')
         reveal(w,t)
         w.after(300,self.check_focus)
+
+    def on_key(self,event):
+        if self.send_key!=sc.OFF and sc.event_value(event)==self.send_key:
+            return self.send()
 
     def check_focus(self):
         if self.closed:return
@@ -147,7 +153,7 @@ class InputBar:
         # Capture before taking focus, then run OCR without blocking composition.
         region=self.app.st.data['box']
         if not region:
-            self.no_match('按 Ctrl + Alt + T 设置标题区域')
+            self.no_match('请在状态栏框选姓名' if self.app.shortcuts['T']==sc.OFF else '按 '+self.app.key_label('T')+' 框选姓名')
             return
         try:image=d.capture(self.h,region)
         except Exception:
@@ -180,7 +186,7 @@ class InputBar:
         self.pick.config(text=name+' ▾')
         status='已核对' if self.automatic else ('手选 · 已核对' if dest['verified'] else '待核对')
         self.hint.config(text=status,fg=GRAY if dest['verified'] else RED)
-        self.action.config(text=('加密填入' if self.automatic else '加密复制')+'  Ctrl + Enter')
+        self.action.config(text=('加密填入' if self.automatic else '加密复制')+self.key_hint)
         self.validate()
         if self.win.winfo_viewable():
             d.position_bar(self.win,self.win.anchor)

@@ -75,10 +75,10 @@ def frame(h):
     return pt.x,pt.y,r.right,r.bottom,u.GetDpiForWindow(w.HWND(h)) or 96
 def capture(h,region):
     need(h and foreground()==h,'请先点击微信的聊天输入框')
-    need(region,'首次使用请在微信按 Ctrl + Alt + T，框选聊天标题')
+    need(region,'请在微信状态栏的「•••」中框选微信姓名')
     x,y,width,height,dpi=frame(h)
     left,top,right,bottom,d=region
-    need(d==dpi and 0<=left<right<=width and 0<=top<bottom<=min(height,round(165*dpi/96)),'请在当前窗口重新按 Ctrl + Alt + T 框选标题')
+    need(d==dpi and 0<=left<right<=width and 0<=top<bottom<=min(height,round(165*dpi/96)),'请在当前窗口重新框选微信姓名')
     for px in (left+1,(left+right)//2,right-1):
         for py in (top+1,(top+bottom)//2,bottom-1):
             child=u.WindowFromPoint(w.POINT(x+px,y+py))
@@ -123,9 +123,3 @@ def paste(h):
     need(not any(u.GetAsyncKeyState(x)&0x8000 for x in (16,17,18,91,92)),'快捷键还未松开，请手动粘贴密文')
     for key,flags in [(17,0),(86,0),(86,2),(17,2)]:
         u.keybd_event(key,0,flags,0)
-def hotkeys():
-    return {ch:bool(u.RegisterHotKey(None,200+i,0x4003,ord(ch))) for i,ch in enumerate('BCT')}
-def poll():
-    msg=w.MSG()
-    while u.PeekMessageW(c.byref(msg),None,0x312,0x312,1):
-        if 200<=msg.wParam<=202:yield 'BCT'[msg.wParam-200]

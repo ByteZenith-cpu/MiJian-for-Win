@@ -8,6 +8,8 @@ from tray import Tray
 from core import State,card,code,seal,need,public,norm,encode,raw
 import desktop as d
 import inputbar
+import shortcuts as sc
+from keyeditor import Editor
 from toolbar import Toolbar
 import upgrade
 from version import VERSION
@@ -35,19 +37,17 @@ def center(w,width,height):
 def focus(w):
     w.deiconify();w.lift();w.attributes('-topmost',True);w.focus_force()
     w.after(250,lambda:w.attributes('-topmost',False) if w.winfo_exists() else None)
-def shortcut_thread(events,tray):
+def tray_thread(events,tray):
     try:tray.init()
     except Exception:pass
-    active=d.hotkeys()
-    events.put(('keys',active))
+    events.put(('tray',tray.visible))
     msg=d.w.MSG()
     while u.GetMessageW(c.byref(msg),None,0,0)>0:
-        if msg.message==0x312 and 200<=msg.wParam<=202:
-            events.put(('hot','BCT'[msg.wParam-200]))
-        else:u.DispatchMessageW(c.byref(msg))
+        u.DispatchMessageW(c.byref(msg))
 class App:
     def __init__(self,r,state,test=False):
-        self.r=r;self.st=state;self.events=queue.Queue();self.keys={};self.tray=None
+        self.r=r;self.st=state;self.events=queue.Queue();self.tray=None
+        self.shortcuts=sc.load(state.data);self.bindings=None;self.editor=None
         self.writer=None;self.popup=None;self.busy=False;self.item=None;self.status='等待检查';self.page=''
         self.last=u.GetClipboardSequenceNumber();self.calibrating=False
         self.img=Image.open(HERE/'logo.png');self.icon=ImageTk.PhotoImage(self.img.resize((48,48),Image.Resampling.LANCZOS))
@@ -63,19 +63,22 @@ class App:
         text(side,'for Win   /   '+VERSION,13,False,'#BBC3FF').pack(side='bottom',anchor='w',padx=28,pady=(6,25))
         ex=button(side,'退出密笺',self.close);ex.configure(bg=NAV,fg='white');ex.pack(side='bottom',anchor='w',padx=12)
         self.main=frame(r);self.main.pack(fill='both',expand=True,padx=30,pady=25)
+        if not test:
+            self.bindings=sc.Bindings(sc.NativeWindow(self.events),self.shortcuts)
         self.toolbar=None
         self.home()
         if test:return
-        if self.st.book:r.withdraw()
+        if self.st.book and not self.bindings.missing():r.withdraw()
         self.toolbar=Toolbar(self)
         self.tray=Tray(self.events,HERE/'logo.ico')
-        start(lambda:shortcut_thread(self.events,self.tray))
+        start(lambda:tray_thread(self.events,self.tray))
         r.after(30,self.tick)
         if self.st.data.get('updates'):r.after(4200,self.check)
     def minimize(self):
         if self.tray and self.tray.visible:self.r.withdraw()
         else:self.r.iconify()
     def close(self):
+        if self.bindings:self.bindings.close()
         if self.tray:self.tray.stop()
         self.r.destroy()
     def copy(self,s):
@@ -85,10 +88,14 @@ class App:
         self.r.after(35,self.tick)
         while not self.events.empty():
             kind,v=self.events.get()
-            if kind=='keys':
-                self.keys=v
-                if not self.tray.visible or not all(v.values()):self.r.deiconify()
-                if self.page=='微信收发':self.home()
+            if kind=='tray' and not v:self.r.deiconify()
+            if kind=='shortcut':
+                v=self.bindings.action(v)
+                if not v:continue
+                if self.editor:
+                    self.editor.accept(self.shortcuts[v])
+                    continue
+                kind='hot'
             if kind=='quit':self.close();return
             if kind=='open':focus(self.r)
             if kind=='identified':v[0].identified(v[1])
@@ -117,19 +124,39 @@ class App:
         text(self.main,sub,14,False,GRAY).pack(fill='x',pady=(4,18))
     def panel(self):
         box=frame(self.main,WHITE,padx=22,pady=17);box.pack(fill='x',pady=(0,14));return box
+    def key_label(self,action):
+        return sc.display(self.shortcuts[action])
+    def edit_shortcuts(self):
+        if self.editor:return focus(self.editor.win)
+        if self.writer:return mb.showinfo('请先处理草稿','请关闭输入栏后再更改快捷键。',parent=self.r)
+        self.editor=Editor(self)
+    def configure_keys(self,values,repeat):
+        sc.validate(values)
+        def persist():
+            account=dict(self.st.data,shortcuts=values.copy(),repeat_write=repeat)
+            self.st._write(account)
+            self.st.data=account
+        if self.bindings:self.bindings.apply(values,persist)
+        else:persist()
+        self.shortcuts=values.copy()
+        if self.page=='微信收发':self.home()
     def home(self):
         self.layout('微信收发','微信里点状态栏「写信」，等密笺输入栏出现后再打字。拖动图标可移动状态栏。')
         p=self.panel()
-        for key,title,fn in [('T','框选微信顶部姓名','cal'),('B','唤起密笺输入栏','write'),('C','解密刚复制的消息','read')]:
-            row=frame(p);row.pack(fill='x',pady=6)
-            text(row,title,16,True).pack(side='left',pady=5)
-            label='已被占用' if self.keys.get(key)==False else 'Ctrl  +  Alt  +  '+key
-            badge=text(row,'   '+label+'   ',14,True,BLUE);badge.configure(bg=LIGHT,pady=6);badge.pack(side='right')
+        missing=self.bindings.missing() if self.bindings else []
+        for key,title in sc.TITLES.items():
+            row=frame(p);row.pack(fill='x',pady=3)
+            text(row,title,16,True).pack(side='left',pady=3)
+            label=self.key_label(key)+('  ·  已占用' if key in missing else '')
+            badge=text(row,'   '+label+'   ',14,True,'#AD333B' if key in missing else BLUE,cursor='hand2')
+            badge.configure(bg=LIGHT,pady=4);badge.pack(side='right')
+            badge.bind('<Button-1>',lambda e:self.edit_shortcuts())
         p=self.panel()
         text(p,'已记录姓名区域' if self.st.data['box'] else '首次使用，先设置识别区域',17,True).pack(fill='x')
-        text(p,'在微信中按 Ctrl + Alt + T，拖框覆盖姓名所在的一行。\n只保存坐标。换布局或显示缩放后，请重新框选。',14,False,GRAY).pack(fill='x',pady=(6,13))
+        tip='点微信状态栏「••• → 框选微信姓名」' if 'T' in missing or self.shortcuts['T']==sc.OFF else '在微信中按 '+self.key_label('T')
+        text(p,tip+'，拖框覆盖姓名所在的一行。\n只保存坐标。换布局或显示缩放后，请重新框选。',14,False,GRAY).pack(fill='x',pady=(6,13))
         bar=frame(p);bar.pack(fill='x')
-        for title,action in [('添加联系人',self.add),('手动写信',self.contacts),('读剪贴板',self.decrypt),('单机体验',self.demo)]:
+        for title,action in [('添加联系人',self.add),('自定义快捷键',self.edit_shortcuts),('读剪贴板',self.decrypt),('单机体验',self.demo)]:
             button(bar,title,action,title=='添加联系人').pack(side='left',padx=(0,7))
         text(self.main,'已保存 %d 位联系人    ·    关闭后在托盘运行，点托盘图标管理名片'%len(self.st.book),13,False,GRAY).pack(fill='x')
     def demo(self):
@@ -282,7 +309,7 @@ class App:
     def calibrate(self):
         if self.toolbar:self.toolbar.hide()
         h=d.foreground()
-        if not h:return mb.showinfo('设置识别区域','请在微信聊天窗口按 Ctrl + Alt + T。')
+        if not h:return mb.showinfo('设置识别区域','请在微信聊天窗口使用状态栏或框选快捷键。')
         x,y,width,height,dpi=d.frame(h)
         height=min(height,round(165*dpi/96))
         w=tk.Toplevel(self.r);w.overrideredirect(True);w.attributes('-topmost',True);w.attributes('-alpha',.39)
@@ -317,7 +344,7 @@ class App:
     def quick(self):
         if self.toolbar:self.toolbar.hide()
         if self.writer and self.writer.winfo_exists():
-            if self.writer.focus_displayof() and self.writer.focus_displayof().winfo_toplevel()==self.writer:self.submit()
+            if self.st.data.get('repeat_write',True) and self.writer.focus_displayof() and self.writer.focus_displayof().winfo_toplevel()==self.writer:self.submit()
             else:self.writer.lift()
             return
         h=d.foreground()
@@ -343,6 +370,8 @@ class App:
                 self.st.data[key]=var.get();self.st.save()
             b=tk.Checkbutton(p,text=title,bg=WHITE,fg=INK,font=(FONT,-15,'bold'),variable=var,command=save,activebackground=WHITE)
             b.pack(anchor='w',pady=4)
+        edit=button(p,'自定义快捷键',self.edit_shortcuts)
+        edit.place(relx=1.0,y=0,anchor='ne')
         self.st.data.setdefault('toolbar',True)
         toggle('在微信显示密笺状态栏','toolbar')
         toggle('微信在前台时，复制密文自动读信','auto')

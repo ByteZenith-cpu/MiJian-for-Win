@@ -119,6 +119,46 @@ def chat_tests(app,peer,ok):
         raise AssertionError('invalid or duplicate entry')
     assert core.State(app.st.path.parent).book['好友 A']['card']==core.card(sample.me)
     ok('automatic fill only in verified unchanged chat, raw public keys, duplicates')
+def shortcut_tests(app,ok):
+    import shortcuts as sc
+    class Backend:
+        def __init__(self):self.slots={}
+        def register(self,slot,value):
+            if value=='Alt+F8' or value in self.slots.values():return False
+            self.slots[slot]=value
+            return True
+        def release(self,slot):del self.slots[slot]
+        def close(self):assert not self.slots
+    backend=Backend()
+    assert app.shortcuts==sc.DEFAULTS
+    app.bindings=sc.Bindings(backend,app.shortcuts)
+    original=backend.slots.copy()
+    old=app.st.path.read_bytes()
+    for invalid in [dict(B='Ctrl+Alt+C'),dict(B='X'),dict(B='Ctrl+V'),
+                    dict(B='Ctrl+Shift+K',T='Alt+F8'),dict(S='Alt+F8')]:
+        try:app.configure_keys(dict(sc.DEFAULTS,**invalid),False)
+        except ValueError:pass
+        else:raise AssertionError('invalid or unavailable shortcut accepted')
+        assert backend.slots==original and old==app.st.path.read_bytes()
+    def fail():raise OSError('disk failure')
+    try:app.bindings.apply(dict(sc.DEFAULTS,C='Ctrl+Shift+H'),fail)
+    except OSError:pass
+    else:raise AssertionError('save failure not reported')
+    assert backend.slots==original and app.shortcuts==sc.DEFAULTS
+    swapped=dict(B='Ctrl+Alt+C',C='Ctrl+Alt+B',T=sc.OFF,S='Shift+Enter')
+    app.configure_keys(swapped,False)
+    assert app.bindings.action(app.bindings.live['Ctrl+Alt+B'])=='C'
+    assert set(backend.slots.values())=={swapped['B'],swapped['C']}
+    stored=core.State(app.st.path.parent)
+    assert sc.load(stored.data)==swapped and not stored.data['repeat_write']
+    assert stored.book==app.st.book and core.card(stored.me)==core.card(app.st.me)
+    app.edit_shortcuts()
+    app.editor.reset()
+    app.editor.save()
+    assert app.shortcuts==sc.DEFAULTS and app.st.data['repeat_write']
+    app.bindings.close()
+    ok('custom shortcuts, swap, disable, collision, save failure rollback, reload and reset')
+
 def run():
     from app import App
     report=Path(tempfile.gettempdir())/'mijian-selftest.log'
@@ -156,6 +196,7 @@ def run():
                 for f in [app.mycard,app.contacts,app.settings,app.home]:f();r.update_idletasks()
                 bar_tests(app,b,ok)
                 chat_tests(app,b,ok)
+                shortcut_tests(app,ok)
                 r.destroy()
                 ok('Tk windows, QR, tray imports')
                 im=Image.new('RGB',(260,52),'white')

@@ -124,7 +124,12 @@ class Toolbar:
             a.st.save()
             self.hide()
             if a.page=='设置与更新':a.settings()
-        for title,fn in [('＋ 添加联系人',a.add),('通讯录',a.contacts),('我的名片',a.mycard),('重置密钥…',a.reset_key),('设置与更新',a.settings)]:
+        target=self.target
+        def calibrate():
+            self.hide()
+            if target and d.foreground()==target:a.calibrate()
+        popup.add_command(label='框选微信姓名',command=lambda:a.r.after_idle(calibrate))
+        for title,fn in [('＋ 添加联系人',a.add),('通讯录',a.contacts),('我的名片',a.mycard),('重置密钥…',a.reset_key),('自定义快捷键',a.edit_shortcuts),('设置与更新',a.settings)]:
             popup.add_command(label=title,command=lambda f=fn:a.r.after_idle(open_page,f))
         popup.add_separator()
         popup.add_command(label='隐藏状态栏',command=disable)
