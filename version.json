@@ -1,8 +1,8 @@
 {
   "app": "mijian-windows-x64",
-  "version": "1.0.1",
-  "size": 23303267,
-  "sha256": "b0f543bd71d42ea90bd7aa0ec404e5373b8c262fda6c66201d62475634bed5e8",
-  "setup_sha256": "8c0338ab58a34e3cff6721b8ef91e6808d5ed0e334765478bc157d3d2d7e6bfd",
-  "notes": "公开测试版，支持微信会话匹配、快捷收发和无需登录的签名更新。"
+  "version": "1.1.0",
+  "size": 23336842,
+  "sha256": "ba71da3cd14d8d59a6cddb3bf76f840d434acfc62283cee09865057e4f02ed30",
+  "setup_sha256": "0a36b56221cc072d6795161b8844829c518764a5b96b486649068f99da3d3214",
+  "notes": "新增微信浮动状态栏、光标旁的中文输入栏、手动添加公钥和密钥重置。升级不会自动重置密钥。"
 }
