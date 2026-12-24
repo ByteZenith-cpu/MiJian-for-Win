@@ -4,6 +4,121 @@ from pathlib import Path
 import tkinter as tk
 from PIL import Image,ImageDraw,ImageFont
 import desktop,core,upgrade
+def rotation_tests(a,b,m,ok):
+    def rejects(fn):
+        try:fn()
+        except (ValueError,OSError):return
+        raise AssertionError('unexpected success')
+    a.book['张小明']['verified']=True
+    a.save()
+    before=b.path.read_bytes()
+    old=core.card(b.me)
+    write=b._write
+    def fail(_):raise OSError('simulated write failure')
+    b._write=fail
+    rejects(lambda:b.rotate(keep_old=False))
+    assert core.card(b.me)==old and b.path.read_bytes()==before
+    b._write=write
+    new=b.rotate(keep_old=True)
+    b=core.State(b.path.parent)
+    assert core.card(b.me)==new!=old
+    assert b.decrypt(m)[0].startswith('旧密钥')
+    assert b.decrypt(m)[1]=='测试☕️'
+    rejects(lambda:a.replace_card('张小明',old))
+    rejects(lambda:a.replace_card('张小明',core.card(a.me)))
+    assert a.book['张小明']['verified']
+    a.replace_card('张小明',new)
+    a=core.State(a.path.parent)
+    assert a.book['张小明']==dict(card=new,verified=False)
+    fresh=core.seal('新的名片',new,a.me)
+    assert b.decrypt(fresh)[1]=='新的名片'
+    assert a.decrypt(core.seal('回复',core.card(a.me),b.me))[0]=='张小明 · 待核对'
+    b.forget_previous()
+    b=core.State(b.path.parent)
+    rejects(lambda:b.decrypt(m))
+    assert b.decrypt(fresh)[1]=='新的名片'
+    b.rotate(keep_old=True)
+    b.rotate(keep_old=False)
+    b=core.State(b.path.parent)
+    rejects(lambda:b.decrypt(fresh))
+    assert not b.data['previous']
+    ok('rotation, failure rollback, history opt-in/purge, replace and reverify')
+
+def bar_tests(app,peer,ok):
+    import inputbar,toolbar
+    assert desktop.bar_position(((-10,30),(-1920,0,0,1080)),500,90)==(-506,58)
+    assert toolbar.toolbar_position((100,20,900,700,96),[20,82])==(778,596)
+    test_menu=toolbar.Toolbar(app)
+    assert not test_menu.target
+    sent=[]
+    app.copy=sent.append
+    before=inputbar.notice
+    inputbar.notice=lambda *a:None
+    try:
+        bar=inputbar.InputBar(app)
+        bar.reading=True
+        bar.draft.insert('1.0','测试中文输入')
+        bar.send()
+        assert not sent
+        bar.select('张小明',False)
+        bar.identified('其他人')
+        assert not bar.automatic and bar.name=='张小明'
+        bar.draft.insert('end','字'*400)
+        bar.send()
+        assert not sent and bar.counter['fg']==inputbar.RED
+        bar.draft.delete('1.0','end')
+        bar.draft.insert('1.0','密笺输入栏')
+        bar.send()
+        assert len(sent)==1 and sent[0].startswith('MJA1.')
+        assert peer.decrypt(sent[0])[1]=='密笺输入栏' and not app.writer
+        bar=inputbar.InputBar(app,name='张小明')
+        bar.draft.insert('1.0','不应发送')
+        bar.cancel()
+        bar.send()
+        assert not app.writer and len(sent)==1
+        bar=inputbar.InputBar(app,name='张小明')
+        bar.draft.insert('1.0','旧名片禁止提交')
+        app.st.replace_card('张小明',core.card(core.State(peer.path.parent/'test').me))
+        bar.send()
+        assert len(sent)==1
+        bar.cancel()
+    finally:inputbar.notice=before
+    ok('toolbar, IME bar, Chinese, guarded send, length, cancel, stale recipient')
+
+def chat_tests(app,peer,ok):
+    import inputbar
+    original=desktop.title,desktop.clipboard,desktop.paste,inputbar.notice
+    seen=[]
+    try:
+        desktop.title=lambda *args:'张小明'
+        desktop.clipboard=lambda:'only ciphertext'
+        desktop.paste=lambda handle:seen.append(handle)
+        inputbar.notice=lambda *args:None
+        app.st.book['张小明']['verified']=True
+        bar=inputbar.InputBar(app,name='张小明')
+        bar.h=123
+        bar.select('张小明',True)
+        assert bar.automatic
+        bar.close()
+        bar.insert('only ciphertext')
+        bar.insert('clipboard changed')
+        desktop.title=lambda *args:'小张'
+        bar.insert('only ciphertext')
+        desktop.title=lambda *args:'张小明'
+        app.st.book['张小明']['verified']=False
+        bar.insert('only ciphertext')
+        assert seen==[123]
+    finally:desktop.title,desktop.clipboard,desktop.paste,inputbar.notice=original
+    sample=core.State(peer.path.parent/'manual')
+    pub=core.raw(sample.me)
+    app.st.add('好友 A',core.encode(pub))
+    assert not app.st.book['好友 A']['verified']
+    for label,token in [('好友 B',pub.hex()),('好友 A',core.card(peer.me)),('损坏','abc'),('自己',core.card(app.st.me))]:
+        try:app.st.add(label,token)
+        except ValueError:continue
+        raise AssertionError('invalid or duplicate entry')
+    assert core.State(app.st.path.parent).book['好友 A']['card']==core.card(sample.me)
+    ok('automatic fill only in verified unchanged chat, raw public keys, duplicates')
 def run():
     from app import App
     report=Path(tempfile.gettempdir())/'mijian-selftest.log'
@@ -34,8 +149,13 @@ def run():
                 except ValueError:pass
                 else:raise AssertionError('accepted bad update')
                 ok('reject invalid signature')
-                r=tk.Tk();r.withdraw();app=App(r,a,True)
+                rotation_tests(a,b,m,ok)
+                guest=core.State(Path(tmp)/'guest')
+                guest.add('张小明',core.card(b.me))
+                r=tk.Tk();r.withdraw();app=App(r,guest,True)
                 for f in [app.mycard,app.contacts,app.settings,app.home]:f();r.update_idletasks()
+                bar_tests(app,b,ok)
+                chat_tests(app,b,ok)
                 r.destroy()
                 ok('Tk windows, QR, tray imports')
                 im=Image.new('RGB',(260,52),'white')

@@ -10,6 +10,52 @@ k.OpenProcess.restype=w.HANDLE
 u.GetClipboardData.restype=w.HANDLE
 k.GlobalLock.restype=c.c_void_p
 k.GlobalSize.restype=c.c_size_t
+u.MonitorFromPoint.restype=w.HANDLE
+
+class GuiInfo(c.Structure):
+    _fields_=[('size',w.DWORD),('flags',w.DWORD)]+[
+        (name,w.HWND) for name in ('active','focus','capture','menu','move','caret')
+    ]+[('rect',w.RECT)]
+
+class MonitorInfo(c.Structure):
+    _fields_=[('size',w.DWORD),('monitor',w.RECT),('work',w.RECT),('flags',w.DWORD)]
+
+def input_anchor(h=None):
+    """Use a visible system caret in this chat or its lower client area."""
+    point=w.POINT()
+    u.GetCursorPos(c.byref(point))
+    if h:
+        x,y,width,height,dpi=frame(h)
+        point=w.POINT(x+int(width*.60)-225,y+height-round(68*dpi/96))
+        info=GuiInfo()
+        info.size=c.sizeof(info)
+        if (u.GetGUIThreadInfo(u.GetWindowThreadProcessId(w.HWND(h),None),c.byref(info))
+            and info.caret and u.GetAncestor(info.caret,2)==h):
+            caret=w.POINT(info.rect.left,info.rect.top)
+            if (u.ClientToScreen(info.caret,c.byref(caret)) and x<=caret.x<x+width
+                and y+height//2<=caret.y<y+height):
+                point=caret
+    monitor=MonitorInfo()
+    monitor.size=c.sizeof(monitor)
+    handle=u.MonitorFromPoint(point,2)
+    if not u.GetMonitorInfoW(w.HANDLE(handle),c.byref(monitor)):
+        return (point.x,point.y),(0,0,u.GetSystemMetrics(0),u.GetSystemMetrics(1))
+    a=monitor.work
+    return (point.x,point.y),(a.left,a.top,a.right,a.bottom)
+
+def bar_position(anchor,width,height):
+    (x,y),(l,t,r,b)=anchor
+    top=y-height-10
+    if top<t+6:top=y+28
+    return max(l+6,min(x,r-width-6)),max(t+6,min(top,b-height-6))
+
+def position_bar(win,anchor):
+    win.update_idletasks()
+    width,height=win.winfo_reqwidth(),win.winfo_reqheight()
+    x,y=bar_position(anchor,width,height)
+    win.geometry(f'{width}x{height}+{x}+{y}')
+    win.update_idletasks()
+    u.SetWindowPos(w.HWND(u.GetAncestor(win.winfo_id(),2)),-1,x,y,width,height,0x10)
 
 def foreground():
     h=u.GetForegroundWindow()

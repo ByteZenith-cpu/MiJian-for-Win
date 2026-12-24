@@ -76,22 +76,73 @@ class State:
             self.save()
         self.me=DH.import_x25519_private_key(decode(self.data['key']))
         self.book=self.data['book']
-    def save(self):
+    def _write(self,data):
         tmp=self.path.with_suffix('.tmp')
-        tmp.write_bytes(protect(json.dumps(self.data,ensure_ascii=False).encode()))
-        os.replace(tmp,self.path)
+        blob=protect(json.dumps(data,ensure_ascii=False).encode())
+        try:
+            with tmp.open('wb') as out:
+                out.write(blob)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp,self.path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    def save(self):
+        self._write(self.data)
+    def rotate(self,*,keep_old):
+        """Commit the protected account before making a new identity active."""
+        previous=self.data.get('previous',[])+[self.data['key']] if keep_old else []
+        need(len(previous)<=8,'最多保留 8 把旧密钥，请先处理旧密钥')
+        key=secrets.token_bytes(32)
+        identity=DH.import_x25519_private_key(key)
+        new_card=card(identity)
+        need(new_card!=card(self.me),'生成失败，请重试')
+        account=dict(self.data,key=encode(key),previous=previous)
+        self._write(account)
+        self.data,self.me=account,identity
+        return new_card
+    def forget_previous(self):
+        account=dict(self.data,previous=[])
+        self._write(account)
+        self.data=account
+    def replacement(self,name,s):
+        need(name in self.book,'请重新选择联系人')
+        token=card(public(s))
+        need(token!=card(self.me),'请使用对方的名片')
+        need(token!=self.book[name]['card'],'这张名片没有变化')
+        need(all(f['card']!=token for f in self.book.values()),'这张名片已由其他联系人使用')
+        return token
+    def replace_card(self,name,s):
+        token=self.replacement(name,s)
+        book=dict(self.book)
+        book[name]=dict(card=token,verified=False)
+        account=dict(self.data,book=book)
+        self._write(account)
+        self.data,self.book=account,book
     def add(self,name,s):
         name=norm(name)
         need(name and len(name)<=48 and not any(unicodedata.category(c).startswith('C') for c in name),'请填写清晰、唯一的微信备注')
         c=card(public(s))
         need(c!=card(self.me),'这是你自己的名片。试用请点「单机体验」')
         need(name not in self.book and all(f['card']!=c for f in self.book.values()),'已有同名联系人或相同公钥，请先检查通讯录')
-        self.book[name]=dict(card=c,verified=False)
-        self.save()
+        book=dict(self.book)
+        book[name]=dict(card=c,verified=False)
+        account=dict(self.data,book=book)
+        self._write(account)
+        self.data,self.book=account,book
     def decrypt(self,s):
-        body,sender=read(s,self.me)
-        if not sender:return '键盘消息 · 无法核验发件人',body
-        if sender==card(self.me):return '本机试读',body
+        try:body,sender=read(s,self.me)
+        except ValueError:
+            for old in reversed(self.data.get('previous',[])):
+                try:
+                    body,sender=read(s,DH.import_x25519_private_key(decode(old)))
+                except ValueError:continue
+                return '旧密钥 · 请让对方更新名片  /  '+self.author(sender),body
+            raise
+        return self.author(sender),body
+    def author(self,sender):
+        if not sender:return '键盘消息 · 无法核验发件人'
+        if sender==card(self.me):return '本机试读'
         for name,f in self.book.items():
-            if f['card']==sender:return name+(' · 已核对' if f['verified'] else ' · 待核对'),body
-        return '陌生名片 · 身份未核对',body
+            if f['card']==sender:return name+(' · 已核对' if f['verified'] else ' · 待核对')
+        return '陌生名片 · 身份未核对'

@@ -5,8 +5,10 @@ from tkinter import messagebox as mb
 from PIL import Image,ImageTk
 import qrcode
 from tray import Tray
-from core import State,card,code,match,seal,need,public,norm
+from core import State,card,code,seal,need,public,norm,encode,raw
 import desktop as d
+import inputbar
+from toolbar import Toolbar
 import upgrade
 from version import VERSION
 HERE=Path(__file__).resolve().parent
@@ -61,11 +63,14 @@ class App:
         text(side,'for Win   /   '+VERSION,13,False,'#BBC3FF').pack(side='bottom',anchor='w',padx=28,pady=(6,25))
         ex=button(side,'退出密笺',self.close);ex.configure(bg=NAV,fg='white');ex.pack(side='bottom',anchor='w',padx=12)
         self.main=frame(r);self.main.pack(fill='both',expand=True,padx=30,pady=25)
+        self.toolbar=None
         self.home()
         if test:return
+        if self.st.book:r.withdraw()
+        self.toolbar=Toolbar(self)
         self.tray=Tray(self.events,HERE/'logo.ico')
         start(lambda:shortcut_thread(self.events,self.tray))
-        r.after(80,self.tick)
+        r.after(30,self.tick)
         if self.st.data.get('updates'):r.after(4200,self.check)
     def minimize(self):
         if self.tray and self.tray.visible:self.r.withdraw()
@@ -77,26 +82,31 @@ class App:
         self.r.clipboard_clear();self.r.clipboard_append(s);self.r.update_idletasks()
         self.last=u.GetClipboardSequenceNumber()
     def tick(self):
-        self.r.after(100,self.tick)
+        self.r.after(35,self.tick)
         while not self.events.empty():
             kind,v=self.events.get()
             if kind=='keys':
                 self.keys=v
+                if not self.tray.visible or not all(v.values()):self.r.deiconify()
                 if self.page=='微信收发':self.home()
             if kind=='quit':self.close();return
             if kind=='open':focus(self.r)
-            if kind=='hot' and not self.calibrating:
+            if kind=='identified':v[0].identified(v[1])
+            if kind=='hot' and not self.calibrating and not self.r.grab_current():
+                if self.writer and v!='B':continue
                 if v=='T':self.calibrate()
                 if v=='B':self.quick()
                 if v=='C':self.decrypt()
             if kind=='checked':
                 self.busy=False;self.status,self.item=v
                 if self.page=='设置与更新':self.settings()
-                if self.item and not (self.writer and self.writer.winfo_exists()) and mb.askyesno('发现新版','密笺 '+self.item[0]['version']+'\n'+self.item[0]['notes']+'\n\n更新包已验签。立即重启安装？',parent=self.r):self.install()
+                if self.item and not self.r.winfo_viewable() and self.tray.visible:
+                    self.tray.updated(self.item[0]['version'])
+                if self.item and self.r.winfo_viewable() and not self.r.grab_current() and not self.writer and mb.askyesno('发现新版','密笺 '+self.item[0]['version']+'\n'+self.item[0]['notes']+'\n\n更新包已验签。立即重启安装？',parent=self.r):self.install()
         count=u.GetClipboardSequenceNumber()
         if count!=self.last:
             self.last=count
-            if self.st.data['auto'] and d.foreground():
+            if self.st.data['auto'] and not self.writer and not self.r.grab_current() and d.foreground():
                 s=d.clipboard()
                 if s.startswith(('MJA1.','MJK1.')):self.decrypt(s,True)
     def layout(self,name,sub):
@@ -108,9 +118,9 @@ class App:
     def panel(self):
         box=frame(self.main,WHITE,padx=22,pady=17);box.pack(fill='x',pady=(0,14));return box
     def home(self):
-        self.layout('微信收发','先点微信聊天输入框，再用快捷键。消息只在密笺的独立窗口里编辑。')
+        self.layout('微信收发','微信里点状态栏「写信」，等密笺输入栏出现后再打字。拖动图标可移动状态栏。')
         p=self.panel()
-        for key,title,fn in [('T','框选微信顶部姓名','cal'),('B','识别联系人并写信','write'),('C','解密刚复制的消息','read')]:
+        for key,title,fn in [('T','框选微信顶部姓名','cal'),('B','唤起密笺输入栏','write'),('C','解密刚复制的消息','read')]:
             row=frame(p);row.pack(fill='x',pady=6)
             text(row,title,16,True).pack(side='left',pady=5)
             label='已被占用' if self.keys.get(key)==False else 'Ctrl  +  Alt  +  '+key
@@ -121,10 +131,10 @@ class App:
         bar=frame(p);bar.pack(fill='x')
         for title,action in [('添加联系人',self.add),('手动写信',self.contacts),('读剪贴板',self.decrypt),('单机体验',self.demo)]:
             button(bar,title,action,title=='添加联系人').pack(side='left',padx=(0,7))
-        text(self.main,'已保存 %d 位联系人    ·    关闭窗口后在托盘运行'%len(self.st.book),13,False,GRAY).pack(fill='x')
+        text(self.main,'已保存 %d 位联系人    ·    关闭后在托盘运行，点托盘图标管理名片'%len(self.st.book),13,False,GRAY).pack(fill='x')
     def demo(self):
         self.decrypt(seal('明天下午三点见面。☕️',card(self.st.me),self.st.me))
-    def contacts(self):
+    def contacts(self,selected=None):
         self.layout('通讯录','姓名请填微信聊天顶部的完整备注。不要给不同的人使用同一个备注。')
         row=frame(self.main);row.pack(fill='x',pady=(0,12))
         button(row,'＋ 添加联系人',self.add,True).pack(side='right')
@@ -139,7 +149,8 @@ class App:
         scroll=tk.Scrollbar(p,command=box.yview);scroll.pack(side='right',fill='y');box.config(yscrollcommand=scroll.set)
         box.pack(fill='x')
         for name in names:box.insert('end','  '+name+('     ·   已核对' if self.st.book[name]['verified'] else '     ·   待核对'))
-        box.selection_set(0)
+        i=names.index(selected) if selected in names else 0
+        box.selection_set(i);box.see(i)
         p=self.panel()
         details=text(p,'',14,True);details.pack(fill='x',pady=(0,12))
         def who():return names[box.curselection()[0]]
@@ -150,25 +161,40 @@ class App:
             if mb.askyesno(name,msg,parent=self.r):
                 if remove:del self.st.book[name]
                 else:f['verified']=not f['verified']
-                self.st.save();self.contacts()
+                self.st.save();self.contacts(name)
         refresh();box.bind('<<ListboxSelect>>',refresh)
         bar=frame(p);bar.pack(fill='x')
-        for s,fn in [('写信',lambda:self.compose(who())),('核对 / 取消核对',change),('修改备注',lambda:self.add(who())),('删除',lambda:change(True))]:
+        for s,fn in [('写信',lambda:self.compose(who())),('核对 / 取消',change),('更新名片',lambda:self.update_card(who())),('改备注',lambda:self.add(who())),('删除',lambda:change(True))]:
             button(bar,s,fn,s=='写信').pack(side='left',padx=(0,8))
     def dialog(self,title,width,height):
         w=tk.Toplevel(self.r);w.title(title);w.configure(bg=WHITE);center(w,width,height)
         w.resizable(False,False);w.bind('<Escape>',lambda e:w.destroy())
         b=frame(w,WHITE,padx=24,pady=20);b.pack(fill='both',expand=True)
         focus(w);return w,b
-    def add(self,old=None):
-        w,p=self.dialog('修改备注' if old else '添加联系人',540,370);w.grab_set()
+    def add(self,old=None,done=None):
+        w,p=self.dialog('修改备注' if old else '添加联系人',540,368);w.grab_set()
+        def finish(name=None):
+            w.destroy()
+            if done:done(name)
+            elif name:self.contacts(name)
+        w.bind('<Escape>',lambda e:finish())
+        w.protocol('WM_DELETE_WINDOW',finish)
         text(p,'微信聊天顶部的姓名或备注',15,True).pack(fill='x')
         name=field(p);name.focus_set()
-        text(p,'对方的名片或 X25519 公钥',15,True).pack(fill='x')
+        text(p,'联系人的 X25519 公钥或密笺名片',15,True).pack(fill='x')
         token=field(p,3)
         if old:
             name.insert('1.0',old);token.insert('1.0',self.st.book[old]['card']);token.config(state='disabled')
-        msg=text(p,'支持 MJC1. 名片、Base64 或 64 位十六进制。',13,False,GRAY);msg.pack(fill='x')
+        help_text='输入 Base64 公钥、64 位十六进制公钥或 MJC1. 名片。请勿输入私钥。'
+        msg=text(p,help_text,13,False,GRAY,wraplength=482);msg.pack(fill='x')
+        def preview(*args):
+            if not token.edit_modified():return
+            token.edit_modified(False)
+            value=token.get('1.0','end-1c').strip()
+            if not value:return msg.config(text=help_text,fg=GRAY)
+            try:msg.config(text='安全码    '+code(value),fg=BLUE)
+            except Exception:msg.config(text='请检查公钥或名片是否完整。',fg='#AD333B')
+        token.bind('<<Modified>>',preview)
         def save():
             try:
                 key=norm(name.get('1.0','end-1c'))
@@ -176,18 +202,85 @@ class App:
                     need(key and len(key)<=48 and '\n' not in key and (key==old or key not in self.st.book),'请填写唯一且有效的备注')
                     self.st.book[key]=self.st.book.pop(old);self.st.save()
                 else:self.st.add(key,token.get('1.0','end-1c'))
-                w.destroy();self.contacts()
-            except Exception as e:msg.config(text=str(e) if '请' in str(e) or '名片' in str(e) else '请检查备注和公钥格式',fg='#AD333B')
-        button(p,'保存联系人',save,True).pack(anchor='e',pady=12)
+            except Exception as e:
+                msg.config(text=str(e) if '请' in str(e) or '名片' in str(e) else '保存失败，请检查备注、公钥格式与磁盘权限',fg='#AD333B')
+                return
+            finish(key)
+        row=frame(p);row.pack(side='bottom',fill='x')
+        button(row,'保存联系人',save,True).pack(side='right')
+        button(row,'取消',finish).pack(side='right',padx=8)
+        if not old:
+            def paste_key():
+                value=d.clipboard()
+                if not value:return msg.config(text='剪贴板中没有公钥或名片',fg='#AD333B')
+                token.delete('1.0','end');token.insert('1.0',value)
+            button(row,'粘贴公钥',paste_key).pack(side='left')
     def mycard(self):
         self.layout('我的名片','把这张公开名片发给好友，让对方可以给你加密写信。')
         p=self.panel();token=card(self.st.me)
         qr=qrcode.make(token,box_size=5,border=4).get_image()
         self.qr=ImageTk.PhotoImage(qr);tk.Label(p,image=self.qr,bd=0,bg=WHITE).pack()
         text(p,'本机安全码    '+code(token),15,True).pack(anchor='center',pady=(4,14))
-        b=button(p,'复制我的名片',lambda:(self.copy(token),b.config(text='名片已复制')),True);b.pack()
+        bar=frame(p);bar.pack()
+        b=button(bar,'复制我的名片',lambda:(self.copy(token),b.config(text='名片已复制')),True);b.pack(side='left')
+        pub=encode(raw(self.st.me))
+        k=button(bar,'复制我的公钥',lambda:(self.copy(pub),k.config(text='公钥已复制')))
+        k.pack(side='left',padx=(8,0))
+        button(bar,'重置密钥',self.reset_key).pack(side='left',padx=(8,0))
+        if self.st.data.get('previous'):
+            button(bar,'移除旧密钥',self.forget_old).pack(side='left',padx=(8,0))
         text(self.main,'私钥由当前 Windows 用户保护。更换设备或用户后，请重新交换名片。',13,False,GRAY).pack(anchor='w')
+    def reset_key(self):
+        if self.writer:return mb.showinfo('请先处理草稿','请先关闭密笺输入栏。',parent=self.r)
+        w,p=self.dialog('重置密钥',534,342);w.grab_set()
+        text(p,'为这台电脑生成新名片',21,True).pack(fill='x')
+        text(p,'通讯录和设置会保留。重置后，请把新名片发给好友，让对方更新并重新核对安全码。',15,False,INK,wraplength=475).pack(fill='x',pady=(10,12))
+        keep=tk.BooleanVar(w,False)
+        msg=text(p,'',14,False,'#AC3446',wraplength=475)
+        def explain():
+            msg.config(text=('会保留原私钥。若怀疑私钥泄露，请取消勾选。新密钥无法保护已经泄露的旧消息。'
+                             if keep.get() else '将移除本机当前和所有历史私钥。以前收到的密文将无法再用密笺解密。此操作无法撤销。'))
+        tk.Checkbutton(p,text='保留旧密钥，仅用来解密旧消息',variable=keep,bg=WHITE,fg=INK,
+                       activebackground=WHITE,font=(FONT,-15,'bold'),command=explain).pack(anchor='w')
+        explain();msg.pack(fill='x',pady=(7,14))
+        row=frame(p);row.pack(side='bottom',fill='x')
+        def commit():
+            warning='旧密钥将保留在本机。' if keep.get() else '将移除全部旧密钥，旧密文将无法再读。'
+            if not mb.askyesno('确认重置密钥？',warning+'\n\n确认生成新密钥并更换名片？',default='no',parent=w):return
+            try:self.st.rotate(keep_old=keep.get())
+            except ValueError as e:return mb.showwarning('无法重置',str(e),parent=w)
+            except Exception:return mb.showerror('重置失败','未能保存新密钥，请检查磁盘和账户权限。',parent=w)
+            if self.popup and self.popup.winfo_exists():self.popup.destroy()
+            w.destroy();self.mycard()
+            mb.showinfo('新名片已生成','请点「复制我的名片」，把新名片发给好友。请对方在通讯录中更新名片并通过电话或当面核对。',parent=self.r)
+        action=button(row,'重置密钥',commit,True)
+        action.config(bg='#AC3446');action.pack(side='right')
+        button(row,'取消',w.destroy).pack(side='right',padx=10)
+    def forget_old(self):
+        if not mb.askyesno('移除全部旧密钥？','移除后，对应的旧消息将无法再解密。此操作无法撤销。\n当前名片和通讯录保持不变。',default='no',parent=self.r):return
+        try:self.st.forget_previous()
+        except Exception:return mb.showerror('移除失败','请检查磁盘和账户权限。',parent=self.r)
+        if self.popup and self.popup.winfo_exists():self.popup.destroy()
+        self.mycard()
+    def update_card(self,name):
+        w,p=self.dialog('更新联系人名片',540,320);w.grab_set()
+        text(p,'更新「'+name+'」的名片',17,True,wraplength=480).pack(fill='x')
+        text(p,'粘贴对方的新名片。保存后需重新核对安全码。',14,False,GRAY).pack(fill='x',pady=6)
+        token=field(p,3);token.focus_set()
+        msg=text(p,'请先通过电话或当面确认好友确实更换了密钥。',13,False,GRAY);msg.pack(fill='x')
+        def save():
+            try:
+                new=self.st.replacement(name,token.get('1.0','end-1c'))
+                old=self.st.book[name]['card']
+                if not mb.askyesno('确定更换名片？','旧安全码\n'+code(old)+'\n\n新安全码\n'+code(new)+'\n\n更新后会清除已核对标记。',default='no',parent=w):return
+                self.st.replace_card(name,new)
+            except Exception:
+                msg.config(text='未保存，请检查名片是否有效、重复或与原名片相同。',fg='#AD333B')
+                return
+            w.destroy();self.contacts(name)
+        button(p,'检查新名片',save,True).pack(anchor='e',pady=12)
     def calibrate(self):
+        if self.toolbar:self.toolbar.hide()
         h=d.foreground()
         if not h:return mb.showinfo('设置识别区域','请在微信聊天窗口按 Ctrl + Alt + T。')
         x,y,width,height,dpi=d.frame(h)
@@ -222,67 +315,25 @@ class App:
         area.bind('<B1-Motion>',draw);area.bind('<ButtonRelease-1>',finish)
         w.bind('<Escape>',lambda e:close());w.focus_force();w.grab_set()
     def quick(self):
+        if self.toolbar:self.toolbar.hide()
         if self.writer and self.writer.winfo_exists():
             if self.writer.focus_displayof() and self.writer.focus_displayof().winfo_toplevel()==self.writer:self.submit()
-            else:focus(self.writer)
+            else:self.writer.lift()
             return
         h=d.foreground()
-        if not h:focus(self.r);self.contacts();return
-        try:
-            s=d.title(h,self.st.data['box'])
-            name=match(s,self.st.book)
-            need(name,'识别到「'+s+'」，通讯录中没有唯一匹配。请先添加或更正备注。')
-            self.compose(name,h)
-        except Exception as e:
-            focus(self.r);self.contacts();mb.showinfo('未选择收件人',str(e),parent=self.r)
-    def compose(self,name,h=None):
-        if self.writer and self.writer.winfo_exists():focus(self.writer);return
-        f=self.st.book[name];token=f['card']
-        auto=bool(h and f['verified'])
-        w,p=self.dialog('密笺 · 写信',556,337);self.writer=w
-        text(p,'写给  '+name,20,True,wraplength=500).pack(fill='x')
-        text(p,('已核对' if f['verified'] else '待核对')+'    '+code(token)[:14]+'    ·    '+('填入前再次识别' if auto else '仅复制密文'),13,False,GRAY).pack(fill='x',pady=(6,4))
-        draft=field(p,5);draft.focus_force()
-        row=frame(p);row.pack(fill='x')
-        status=text(row,'0 / 1200 字节',13,False,GRAY);status.pack(side='left')
-        draft.bind('<KeyRelease>',lambda e:status.config(text=str(len(draft.get('1.0','end-1c').encode()))+' / 1200 字节'))
-        def send(*args):
-            try:
-                need(self.st.book.get(name,{}).get('card')==token,'联系人已变更，请重新写信')
-                cipher=seal(draft.get('1.0','end-1c'),token,self.st.me)
-            except Exception as e:
-                mb.showwarning('未加密',str(e),parent=w);return 'break'
-            draft.delete('1.0','end');w.destroy();self.writer=None
-            self.copy(cipher)
-            if auto and f['verified']:
-                u.SetForegroundWindow(h)
-                def insert():
-                    try:
-                        need(match(d.title(h,self.st.data['box']),self.st.book)==name,'聊天对象变化')
-                        need(d.clipboard()==cipher,'剪贴板已变化')
-                        d.paste(h)
-                    except Exception:mb.showinfo('未自动填入','窗口、标题或剪贴板发生了变化。请核对收件人和密文后手动粘贴。')
-                self.r.after(380,insert)
-            elif h:
-                u.SetForegroundWindow(h)
-            else:mb.showinfo('密文已复制','请到对应聊天粘贴，核对收件人后发送。',parent=self.r)
-            return 'break'
-        button(row,('加密填入' if auto else '加密复制')+'   Ctrl + Enter',send,True).pack(side='right')
-        self.submit=send;draft.bind('<Control-Return>',send)
-        w.after(180000,lambda:w.destroy() if w.winfo_exists() else None)
+        if self.popup and self.popup.winfo_exists():self.popup.destroy()
+        inputbar.InputBar(self,h)
+    def compose(self,name):
+        if self.writer:self.writer.lift();return
+        inputbar.InputBar(self,name=name)
     def decrypt(self,s=None,quiet=False):
+        if self.toolbar:self.toolbar.hide()
         try:author,plain=self.st.decrypt(s if s is not None else d.clipboard())
         except Exception:
             if not quiet:mb.showwarning('未能解密','请先完整复制发给本机的 MJA1. 或 MJK1. 密文。')
             return
         if self.popup and self.popup.winfo_exists():self.popup.destroy()
-        w,p=self.dialog('密笺 · 读信',510,282);self.popup=w
-        text(p,author,16,True,BLUE).pack(fill='x')
-        t=field(p,5);t.insert('1.0',plain);t.configure(state='disabled',exportselection=False)
-        t.bind('<<Copy>>',lambda e:'break')
-        text(p,'15 秒后隐藏    ·    Esc 关闭',13,False,GRAY).pack(side='left')
-        button(p,'立即隐藏',w.destroy).pack(side='right')
-        w.after(15000,w.destroy)
+        self.popup=inputbar.read_bar(self,author,plain,d.foreground())
     def settings(self):
         self.layout('设置与更新','密笺 Windows  '+VERSION+'    ·    公开测试通道')
         p=self.panel()
@@ -292,6 +343,8 @@ class App:
                 self.st.data[key]=var.get();self.st.save()
             b=tk.Checkbutton(p,text=title,bg=WHITE,fg=INK,font=(FONT,-15,'bold'),variable=var,command=save,activebackground=WHITE)
             b.pack(anchor='w',pady=4)
+        self.st.data.setdefault('toolbar',True)
+        toggle('在微信显示密笺状态栏','toolbar')
         toggle('微信在前台时，复制密文自动读信','auto')
         text(p,'开启后会检查微信在前台时变化的文本剪贴板。共享屏幕时建议关闭。',13,False,GRAY,wraplength=515).pack(fill='x',pady=4)
         toggle('启动时检查更新','updates')

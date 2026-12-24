@@ -42,3 +42,13 @@ class Tray:
     def stop(self):
         if self.visible:notify(2,c.byref(self.data))
         self.visible=False
+    def updated(self,version):
+        bubble=IconData()
+        bubble.cbSize=c.sizeof(bubble)
+        bubble.hWnd=self.data.hWnd
+        bubble.uID=self.data.uID
+        bubble.uFlags=16
+        bubble.dwInfoFlags=1
+        bubble.szInfoTitle='密笺 '+version+' 可用'
+        bubble.szInfo='点托盘图标，在「设置与更新」里安装新版。'
+        notify(1,c.byref(bubble))
