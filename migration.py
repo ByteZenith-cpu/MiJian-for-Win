@@ -8,7 +8,7 @@ from pathlib import Path
 from network import local_path
 from Crypto.Cipher import AES
 from Crypto.Protocol import DH
-from core import card,code,decode,need,norm,public
+from core import card,code,decode,need,norm,public,contact_email
 
 MAGIC=b'MJB1.'
 MAX_FILE=4*1024*1024
@@ -22,6 +22,8 @@ def identity(value):
 def pack(state,include_contacts):
     payload=dict(current=state.data['key'],previous=state.data.get('previous',[]),
                  contacts={name:f['card'] for name,f in state.book.items()} if include_contacts else {})
+    emails={name:state.book[name]['email'] for name in payload['contacts'] if state.book[name].get('email')}
+    if emails:payload['emails']=emails
     plain=json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode('utf8')
     need(len(plain)+33<=MAX_FILE,'备份太大，请取消勾选通讯录后重试')
     key,nonce=secrets.token_bytes(16),secrets.token_bytes(12)
@@ -54,8 +56,10 @@ def unpack(blob,transfer_code):
         cipher=AES.new(bytes.fromhex(key),AES.MODE_GCM,nonce=blob[5:17])
         cipher.update(MAGIC)
         data=json.loads(cipher.decrypt_and_verify(blob[17:-16],blob[-16:]).decode('utf8'))
-        need(isinstance(data,dict) and set(data)=={'current','previous','contacts'})
+        need(isinstance(data,dict) and set(data)-{'emails'}=={'current','previous','contacts'})
         need(isinstance(data['contacts'],dict))
+        emails=data.get('emails',{})
+        need(isinstance(emails,dict) and emails.keys()<=data['contacts'].keys())
         need(isinstance(data['previous'],list) and len(data['previous'])<=MAX_KEYS)
         for key in [data['current'],*data['previous']]:identity(key)
         return data
@@ -90,7 +94,7 @@ class ImportPlan:
                 self.skipped+=1
                 continue
             need(isinstance(token,str) and token==card(public(token)),'备份中的名片无效')
-            self.book[name]=dict(card=token,verified=False)
+            self.book[name]=dict(card=token,verified=False,email=contact_email(data.get('emails',{}).get(name,'')))
             self.added+=1
             known.add(token)
     def commit(self,state):

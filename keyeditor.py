@@ -15,7 +15,7 @@ class Editor:
         self.app=app
         self.recording=None
         self.rows={}
-        self.win,p=app.dialog('自定义快捷键',604,478)
+        self.win,p=app.dialog('自定义快捷键',604,526)
         self.win.grab_set()
         self.win.bind('<Escape>',self.escape)
         self.win.protocol('WM_DELETE_WINDOW',self.close)
@@ -48,7 +48,7 @@ class Editor:
         self.repeat=tk.BooleanVar(p,value=app.st.data.get('repeat_write',True))
         tk.Checkbutton(p,text='再次按写信快捷键也能加密',variable=self.repeat,activebackground=WHITE,
                        bg=WHITE,fg=INK,font=(FONT,-14)).pack(anchor='w',pady=(10,4))
-        label(p,'前三项在全系统生效。加密键仅在密笺输入栏生效。',13,GRAY).pack(fill='x')
+        label(p,'前四项在全系统生效。加密键仅在密笺输入栏生效。',13,GRAY).pack(fill='x')
         self.msg=label(p,'',13,'#AD333B')
         self.msg.pack(fill='x',pady=5)
         row=tk.Frame(p,bg=WHITE)

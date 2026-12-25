@@ -60,6 +60,14 @@ def read(token,me):
 def norm(s):
     s=unicodedata.normalize('NFC',s).strip()
     return re.sub(r'(?<=[\u3400-\u9fff]) +(?=[\u3400-\u9fff])','',s)
+def contact_email(value):
+    need(isinstance(value,str),'请填写有效邮箱')
+    value=value.strip()
+    if value:
+        need(len(value)<=254 and re.fullmatch(r'[^@\s<>]+@[^@\s<>.]+(?:\.[^@\s<>.]+)+',value)
+             and not any(unicodedata.category(ch).startswith('C') for ch in value),
+             '请填写有效邮箱，例如 lin@example.com，或留空')
+    return value
 def match(s,book):
     s=norm(s)
     if not s or '…' in s or '...' in s:return None
@@ -124,19 +132,28 @@ class State:
     def replace_card(self,name,s):
         token=self.replacement(name,s)
         book=dict(self.book)
-        book[name]=dict(card=token,verified=False)
+        book[name]=dict(book[name],card=token,verified=False)
         account=dict(self.data,book=book)
         if self.last_recipient()==name:account.pop('last_recipient',None)
         self._write(account)
         self.data,self.book=account,book
-    def add(self,name,s):
+    def edit_contact(self,old,name,email):
+        name=norm(name)
+        need(old in self.book and (old==name or name not in self.book),'请填写唯一的姓名或备注')
+        need(name and len(name)<=48 and not any(unicodedata.category(c).startswith('C') for c in name),'请填写清晰、唯一的姓名或备注')
+        book=dict(self.book)
+        book[name]=dict(book.pop(old),email=contact_email(email))
+        account=dict(self.data,book=book)
+        self._write(account)
+        self.data,self.book=account,book
+    def add(self,name,s,email=''):
         name=norm(name)
         need(name and len(name)<=48 and not any(unicodedata.category(c).startswith('C') for c in name),'请填写清晰、唯一的微信备注')
         c=card(public(s))
         need(c!=card(self.me),'这是你自己的名片。试用请点「单机体验」')
         need(name not in self.book and all(f['card']!=c for f in self.book.values()),'已有同名联系人或相同公钥，请先检查通讯录')
         book=dict(self.book)
-        book[name]=dict(card=c,verified=False)
+        book[name]=dict(card=c,verified=False,email=contact_email(email))
         account=dict(self.data,book=book)
         self._write(account)
         self.data,self.book=account,book
@@ -154,5 +171,5 @@ class State:
         if not sender:return '键盘消息 · 无法核验发件人'
         if sender==card(self.me):return '本机试读'
         for name,f in self.book.items():
-            if f['card']==sender:return name+(' · 已核对' if f['verified'] else ' · 待核对')
+            if f['card']==sender:return name+(' · 已核对' if f['verified'] else ' · 安全码未核对')
         return '陌生名片 · 身份未核对'

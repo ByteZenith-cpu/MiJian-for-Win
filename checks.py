@@ -29,10 +29,10 @@ def rotation_tests(a,b,m,ok):
     assert a.book['张小明']['verified']
     a.replace_card('张小明',new)
     a=core.State(a.path.parent)
-    assert a.book['张小明']==dict(card=new,verified=False)
+    assert a.book['张小明']==dict(card=new,verified=False,email='test@example.com')
     fresh=core.seal('新的名片',new,a.me)
     assert b.decrypt(fresh)[1]=='新的名片'
-    assert a.decrypt(core.seal('回复',core.card(a.me),b.me))[0]=='张小明 · 待核对'
+    assert a.decrypt(core.seal('回复',core.card(a.me),b.me))[0]=='张小明 · 安全码未核对'
     b.forget_previous()
     b=core.State(b.path.parent)
     rejects(lambda:b.decrypt(m))
@@ -50,6 +50,38 @@ def bar_tests(app,peer,ok):
     assert toolbar.toolbar_position((100,20,900,700,96),[20,82])==(778,596)
     test_menu=toolbar.Toolbar(app)
     assert not test_menu.target
+    from unittest.mock import patch
+    from types import SimpleNamespace
+    click=SimpleNamespace(x=68,y=20)
+    with patch.object(desktop,'foreground',return_value=None) as current, \
+         patch.object(desktop,'active_work_area',return_value=(-1920,0,0,1040)), \
+         patch.object(desktop,'frame',return_value=(100,20,900,700,96)) as frame, \
+         patch.object(app,'write_to') as write:
+        test_menu.refresh()
+        assert test_menu.point is None
+        app.toggle_global_bar()
+        test_menu.refresh()
+        assert test_menu.point==(-234,910) and core.State(app.st.path.parent).data['global_bar']
+        frame.assert_not_called()
+        current.return_value=123
+        test_menu.press(click)
+        write.assert_not_called()
+        test_menu.refresh()
+        assert test_menu.target==123 and test_menu.point==(778,596)
+        current.return_value=None
+        test_menu.press(click)
+        write.assert_not_called()
+        test_menu.refresh()
+        test_menu.press(click)
+        write.assert_called_once_with(None)
+        app.toggle_global_bar()
+        test_menu.refresh()
+        assert test_menu.point is None and not core.State(app.st.path.parent).data['global_bar']
+        current.return_value=123
+        test_menu.refresh()
+        assert test_menu.target==123
+        test_menu.hide()
+    ok('global bar, independent WeChat mode, monitor bounds, stale window, persistence')
     sent=[]
     app.copy=sent.append
     app.clipboard_matches=lambda token:bool(sent and sent[-1]==token)
@@ -206,7 +238,11 @@ def shortcut_tests(app,ok):
     except OSError:pass
     else:raise AssertionError('save failure not reported')
     assert backend.slots==original and app.shortcuts==sc.DEFAULTS
-    swapped=dict(B='Ctrl+Alt+C',C='Ctrl+Alt+B',T=sc.OFF,S='Shift+Enter')
+    legacy=dict(B='Ctrl+Alt+C',C='Ctrl+Alt+B',T=sc.OFF,S='Shift+Enter')
+    assert sc.load(dict(shortcuts=legacy))==dict(legacy,M=sc.DEFAULTS['M'])
+    legacy['T']='Ctrl+Alt+J'
+    assert sc.load(dict(shortcuts=legacy))==dict(legacy,M=sc.OFF)
+    swapped=dict(legacy,T=sc.OFF,M=sc.OFF)
     app.configure_keys(swapped,False)
     assert app.bindings.action(app.bindings.live['Ctrl+Alt+B'])=='C'
     assert set(backend.slots.values())=={swapped['B'],swapped['C']}
@@ -227,7 +263,7 @@ def migration_tests(root,ok):
     peer=core.State(root/'correspondent')
     prior=core.seal('旧电脑历史消息',core.card(source.me),peer.me)
     source.rotate(keep_old=True)
-    source.add('联系人',core.card(peer.me))
+    source.add('联系人',core.card(peer.me),'mail@example.com')
     source.book['联系人']['verified']=True
     source.save()
     sent=core.seal('发给原名片',core.card(source.me),peer.me)
@@ -259,12 +295,13 @@ def migration_tests(root,ok):
     dest=core.State(root/'new')
     assert core.card(source.me)==core.card(dest.me)
     assert dest.data['offline'] and not dest.book['联系人']['verified']
+    assert dest.book['联系人']['email']=='mail@example.com'
     assert dest.decrypt(prior)[1]=='旧电脑历史消息'
     assert dest.decrypt(sent)[1]=='发给原名片'
     assert dest.decrypt(local)[1]=='新电脑原有的消息'
     assert migration.ImportPlan(dest,blob,secret).skipped==1
     backup,key=migration.pack(source,False)
-    assert not migration.unpack(backup,key)['contacts']
+    assert not migration.unpack(backup,key)['contacts'] and 'emails' not in migration.unpack(backup,key)
     ok('encrypted migration, tamper, preview, rollback, old and local keys, no contact overwrite')
 
 def idle_worker(pipe,base):
@@ -347,6 +384,23 @@ def offline_tests(app,ok):
         network.blocked=False
     ok('offline switch, cancel worker, discard pending update, persistence and local use')
 
+def search_tests(state,ok):
+    from contactlist import search
+    state.book['张小明'].pop('email',None)
+    assert search(state.book,'zxm')==['张小明']
+    for value in ('abc','@example.com','me@site..com','a b@test.org'):
+        try:state.edit_contact('张小明','新姓名',value)
+        except ValueError:continue
+        raise AssertionError('invalid address saved')
+    assert '新姓名' not in state.book
+    state.edit_contact('张小明','张小明',' test@example.com ')
+    book=core.State(state.path.parent).book
+    for query in ['张明','小明','ZxM','zhangxiaoming','ｚｘｍ','EXAMPLE.com','张 test']:
+        assert search(book,query)==['张小明'] and core.match(query,book) is None
+    assert not search(book,'不存在') and search(book,'')==['张小明']
+    assert search(dict(book,张明={}),'张明')==['张明','张小明']
+    ok('manual fuzzy, pinyin, initials, email, legacy contacts and exact OCR isolation')
+
 def run():
     from app import App
     report=Path(tempfile.gettempdir())/'mijian-selftest.log'
@@ -359,6 +413,7 @@ def run():
                 a=core.State(Path(tmp)/'a')
                 assert core.match('张 小 明',a.book)=='张小明' and not core.match('张小',a.book)
                 ok('DPAPI save/reload, contacts and exact name match')
+                search_tests(a,ok)
                 m=core.seal('测试☕️',a.book['张小明']['card'],a.me)
                 assert b.decrypt(m)[1]=='测试☕️'
                 for v,who in [(m,a.me),(m[:-4],b.me),(m[:72]+('A' if m[72]!='A' else 'B')+m[73:],b.me)]:

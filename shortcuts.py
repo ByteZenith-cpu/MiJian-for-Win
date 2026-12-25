@@ -1,11 +1,11 @@
-"""User-defined shortcuts. Only three actions use Windows global registrations."""
+"""User-defined shortcuts. Submit is local to the input bar."""
 import ctypes as c
 from ctypes import wintypes as w
 import string
 
-DEFAULTS={'B':'Ctrl+Alt+B','C':'Ctrl+Alt+C','T':'Ctrl+Alt+T','S':'Ctrl+Enter'}
-TITLES={'B':'写信','C':'读信','T':'框选微信姓名','S':'加密填入 / 复制'}
-GLOBAL='BCT'
+DEFAULTS={'B':'Ctrl+Alt+B','C':'Ctrl+Alt+C','M':'Ctrl+Alt+J','T':'Ctrl+Alt+T','S':'Ctrl+Enter'}
+TITLES={'B':'写信','C':'读信','M':'开关全局加密栏','T':'框选微信姓名','S':'加密填入 / 复制'}
+GLOBAL='BCMT'
 MODS={'Ctrl+Alt':3,'Ctrl+Shift':6,'Alt+Shift':5,'Ctrl':2,'Alt':1,'Ctrl+Alt+Shift':7,'Shift':4,'无':0}
 KEYS={key:ord(key) for key in string.ascii_uppercase+string.digits}
 KEYS.update({'F'+str(i):111+i for i in range(1,12)})
@@ -51,6 +51,9 @@ def validate(values):
 
 def load(data):
     values=data.get('shortcuts',DEFAULTS)
+    if isinstance(values,dict) and set(values)==set('BCTS'):
+        # Preserve a custom assignment from before the global bar existed.
+        values=dict(values,M=OFF if DEFAULTS['M'] in values.values() else DEFAULTS['M'])
     try:validate(values)
     except ValueError:return DEFAULTS.copy()
     return values.copy()

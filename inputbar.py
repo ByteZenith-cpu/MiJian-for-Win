@@ -95,9 +95,10 @@ class InputBar:
                                 wraplength=150,justify='left')
         self.pick.pack(side='left')
         self.menu=menu=tk.Menu(self.pick,tearoff=False,font=(FONT,-14))
+        menu.add_command(label='搜索联系人…',command=lambda:w.after_idle(self.search))
         menu.add_command(label='＋ 添加联系人',command=lambda:w.after_idle(self.add))
         menu.add_separator()
-        for person in sorted(app.st.book):
+        for person in sorted(app.st.book)[:12]:
             menu.add_command(label=person,command=lambda n=person:self.select(n,False))
         self.pick.configure(menu=menu)
         self.draft=tk.Text(w,font=(FONT,-18),width=42,height=1,wrap='char',bd=0,relief='flat',
@@ -180,7 +181,7 @@ class InputBar:
         name=self.app.st.last_recipient()
         if not name:return self.no_match(reason)
         self.select(name,False)
-        suffix='' if self.app.st.book[name]['verified'] else ' · 待核对'
+        suffix='' if self.app.st.book[name]['verified'] else ' · 安全码未核对'
         self.hint.config(text='上次联系人'+suffix,fg='#96521B')
         if self.win.winfo_viewable():d.position_bar(self.win,self.win.anchor)
 
@@ -195,7 +196,7 @@ class InputBar:
         self.name,self.token=name,dest['card']
         self.automatic=bool(recognized and self.h and dest['verified'])
         self.pick.config(text=name+' ▾')
-        status='已核对' if self.automatic else ('手选 · 已核对' if dest['verified'] else '待核对')
+        status='已核对' if self.automatic else ('手选 · 已核对' if dest['verified'] else '安全码未核对')
         self.hint.config(text=status,fg=GRAY if dest['verified'] else RED)
         self.action.config(text=('加密填入' if self.automatic else '加密复制')+self.key_hint)
         self.validate()
@@ -231,18 +232,25 @@ class InputBar:
             d.position_bar(self.win,self.win.anchor)
         self.draft.see('insert')
 
+    def search(self):
+        self.open_picker(self.app.find_contact)
+
     def add(self):
+        self.open_picker(self.app.add,True)
+
+    def open_picker(self,dialog,adding=False):
         self.reading=False
         self.win.withdraw()
         def resume(name):
             if self.closed:return
             if name:
-                self.menu.add_command(label=name,command=lambda:self.select(name,False))
+                if adding and len(self.app.st.book)<=12:
+                    self.menu.add_command(label=name,command=lambda:self.select(name,False))
                 self.select(name,False)
             elif not self.token:self.no_match('请选择收件人')
             self.lost_focus=False
             self.win.after(60,lambda:reveal(self.win,self.draft))
-        self.app.add(done=resume)
+        dialog(done=resume)
 
     def close(self):
         if self.closed:return

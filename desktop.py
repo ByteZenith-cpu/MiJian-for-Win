@@ -11,6 +11,7 @@ u.GetClipboardData.restype=w.HANDLE
 k.GlobalLock.restype=c.c_void_p
 k.GlobalSize.restype=c.c_size_t
 u.MonitorFromPoint.restype=w.HANDLE
+u.MonitorFromWindow.restype=w.HANDLE
 
 class GuiInfo(c.Structure):
     _fields_=[('size',w.DWORD),('flags',w.DWORD)]+[
@@ -35,13 +36,18 @@ def input_anchor(h=None):
             if (u.ClientToScreen(info.caret,c.byref(caret)) and x<=caret.x<x+width
                 and y+height//2<=caret.y<y+height):
                 point=caret
+    return (point.x,point.y),work_area(u.MonitorFromPoint(point,2))
+
+def work_area(handle):
     monitor=MonitorInfo()
     monitor.size=c.sizeof(monitor)
-    handle=u.MonitorFromPoint(point,2)
     if not u.GetMonitorInfoW(w.HANDLE(handle),c.byref(monitor)):
-        return (point.x,point.y),(0,0,u.GetSystemMetrics(0),u.GetSystemMetrics(1))
+        return (0,0,u.GetSystemMetrics(0),u.GetSystemMetrics(1))
     a=monitor.work
-    return (point.x,point.y),(a.left,a.top,a.right,a.bottom)
+    return a.left,a.top,a.right,a.bottom
+
+def active_work_area():
+    return work_area(u.MonitorFromWindow(w.HWND(u.GetForegroundWindow()),2))
 
 def bar_position(anchor,width,height):
     (x,y),(l,t,r,b)=anchor

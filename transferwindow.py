@@ -31,7 +31,7 @@ class Transfer:
         self.info('旧电脑导出加密文件，另记一串迁移码。在新电脑导入后，好友仍可使用原来的公钥。旧电脑会保留原密钥。')
         self.info('本机安全码    '+code(card(self.app.st.me)),INK)
         self.contacts=tk.BooleanVar(self.win,True)
-        tk.Checkbutton(self.panel,text='导出时一并携带通讯录',variable=self.contacts,
+        tk.Checkbutton(self.panel,text='导出时一并携带通讯录（含邮箱）',variable=self.contacts,
                        bg=WHITE,fg=INK,activebackground=WHITE,font=(FONT,-14,'bold')).pack(anchor='w')
         self.info('文件含当前和已保留的旧私钥。拿到文件和迁移码的人可以冒用你的身份。请分开保管，只在可信电脑上操作。',RED)
         row=tk.Frame(self.panel,bg=WHITE)
