@@ -20,7 +20,9 @@ else:
     signing=ECC.import_key(protect(key.read_bytes(),True))
     folder=Path(sys.argv[1])
     payload=(folder/'MiJian.exe').read_bytes()
+    reader=(root/'MiJian-Reader.html').read_bytes().replace(b'\r\n',b'\n')
     manifest=json.dumps(dict(app='mijian-windows-x64',version=VERSION,size=len(payload),
+          reader_sha256=hashlib.sha256(reader).hexdigest(),
           sha256=hashlib.sha256(payload).hexdigest(),setup_sha256=hashlib.sha256((folder/'MiJian-Setup.exe').read_bytes()).hexdigest(),notes=sys.argv[2]),ensure_ascii=False,indent=2).encode('utf8')
     sig=base64.b64encode(eddsa.new(signing,'rfc8032').sign(manifest))
     verify(manifest,sig,payload)

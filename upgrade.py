@@ -3,12 +3,20 @@ import hashlib,os,sys,json,base64,tempfile,shutil,subprocess as sp,time,re
 from pathlib import Path
 from Crypto.Signature import eddsa
 from Crypto.PublicKey import ECC
-from core import need, ROOT
+from core import need, ROOT, protect
+import network
 from version import VERSION
 from trust import VERIFY_KEY
 REPO='ByteZenith-cpu/MiJian-for-Win'
 BASE='https://raw.githubusercontent.com/'+REPO+'/windows-beta/'
+def require_online():
+    need(not network.blocked,network.OFFLINE)
+    path=ROOT/'account.dpapi'
+    if path.exists():
+        account=json.loads(protect(path.read_bytes(),True))
+        need(not account.get('offline',False),network.OFFLINE)
 def download(name,limit):
+    require_online()
     import urllib.request as request
     import urllib.error as error
     for prefix in [BASE,'https://github.com/'+REPO+'/raw/refs/heads/windows-beta/']:
@@ -35,6 +43,7 @@ def verify(manifest,sig,payload=None):
         return obj
     except Exception as e:raise ValueError('更新签名或完整性校验失败，已拒绝安装') from e
 def check(base=VERSION,force=False):
+    require_online()
     manifest=download('version.json',8192)
     sig=download('version.sig',256)
     obj=verify(manifest,sig)
@@ -44,6 +53,7 @@ def check(base=VERSION,force=False):
     verify(manifest,sig,payload)
     return obj,manifest,sig,payload
 def install(item):
+    require_online()
     need(getattr(sys,'frozen',False),'源码运行时不能自动替换，请使用打包版')
     obj,m,s,p=item;verify(m,s,p)
     target=Path(sys.executable)
@@ -54,6 +64,7 @@ def install(item):
     verify(m,s,update.read_bytes())
     sp.Popen([str(update),'--replace',str(target)],env=dict(os.environ,PYINSTALLER_RESET_ENVIRONMENT='1'))
 def replace(dest):
+    require_online()
     binary=Path(sys.executable);folder=binary.parent
     need(folder.parent.resolve()==ROOT.resolve() and folder.name.startswith('upgrade-'))
     payload=binary.read_bytes()

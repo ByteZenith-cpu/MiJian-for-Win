@@ -53,7 +53,7 @@ class Toolbar:
         a=self.app
         a.r.after(200,self.poll)
         if self.drag or self.win.grab_current():return
-        if a.writer or a.calibrating or not a.st.data.get('toolbar',True):
+        if a.pinned or a.memo or a.writer or a.calibrating or not a.st.data.get('toolbar',True):
             self.hide()
             return
         h=d.foreground()
@@ -129,6 +129,9 @@ class Toolbar:
             self.hide()
             if target and d.foreground()==target:a.calibrate()
         popup.add_command(label='框选微信姓名',command=lambda:a.r.after_idle(calibrate))
+        popup.add_command(label='置顶收发',command=lambda:a.r.after_idle(a.toggle_pin))
+        popup.add_command(label='给自己',command=lambda:a.r.after_idle(a.personal))
+        popup.add_command(label='密钥迁移',command=lambda:a.r.after_idle(open_page,a.transfer))
         for title,fn in [('＋ 添加联系人',a.add),('通讯录',a.contacts),('我的名片',a.mycard),('重置密钥…',a.reset_key),('自定义快捷键',a.edit_shortcuts),('设置与更新',a.settings)]:
             popup.add_command(label=title,command=lambda f=fn:a.r.after_idle(open_page,f))
         popup.add_separator()

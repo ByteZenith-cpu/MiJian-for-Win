@@ -52,6 +52,7 @@ def bar_tests(app,peer,ok):
     assert not test_menu.target
     sent=[]
     app.copy=sent.append
+    app.clipboard_matches=lambda token:bool(sent and sent[-1]==token)
     before=inputbar.notice
     inputbar.notice=lambda *a:None
     try:
@@ -119,6 +120,66 @@ def chat_tests(app,peer,ok):
         raise AssertionError('invalid or duplicate entry')
     assert core.State(app.st.path.parent).book['好友 A']['card']==core.card(sample.me)
     ok('automatic fill only in verified unchanged chat, raw public keys, duplicates')
+def note_tests(app,ok):
+    import notes
+    phrase='个人备忘录互操作测试 · 2026 口令'
+    text='中文备忘录\n明天下午三点 ☕️\n'+'字'*1800
+    original=app.st.path.read_bytes()
+    t=notes.lock(text,phrase,phrase)
+    assert t.startswith('MJN1.') and t!=notes.lock(text,phrase,phrase)
+    assert notes.unlock(t[:100]+'\r\n'+t[100:],phrase)==text
+    for op in [lambda:notes.lock(text,'123','123'),
+               lambda:notes.lock(text,phrase,phrase+'!'),
+               lambda:notes.lock('a'*(notes.LIMIT+1),phrase,phrase),
+               lambda:notes.unlock(t,phrase+'!'),
+               lambda:notes.unlock(t[:-4],phrase),
+               lambda:notes.unlock(t[:65]+('B' if t[65]=='A' else 'A')+t[66:],phrase),
+               lambda:notes.unlock('MJA1.'+t[5:],phrase)]:
+        try:op()
+        except ValueError:continue
+        raise AssertionError('invalid personal note accepted')
+    assert app.st.path.read_bytes()==original
+    ok('MJN1 long Unicode round-trip, randomized encryption, wrong password and corruption')
+
+def result_tests(app,ok):
+    import inputbar
+    target=app.st.last_recipient()
+    assert target is None  # prior contact replaced
+    saved=app.copy,app.clipboard_matches
+    clipboard=[]
+    def locked(token):raise tk.TclError('simulated clipboard lock')
+    app.copy=locked
+    try:
+        bar=inputbar.InputBar(app,name='好友 A')
+        bar.draft.insert('1.0','剪贴板失败后再复制')
+        bar.send()
+        box=bar.output
+        assert box.text.get('1.0','end-1c')==box.token and '未确认' in box.status['text']
+        app.copy=clipboard.append
+        app.clipboard_matches=lambda token:False
+        assert not box.copy()
+        app.clipboard_matches=lambda token:clipboard[-1]==token
+        assert box.copy() and clipboard==[box.token,box.token]
+        assert core.State(app.st.path.parent).last_recipient()=='好友 A'
+        bar=inputbar.InputBar(app)
+        assert bar.name=='好友 A' and not bar.automatic and '上次' in bar.hint['text']
+        bar.cancel()
+        old=app.st.data['box']
+        app.st.data['box']=None
+        bar=inputbar.InputBar(app)
+        bar.h=1
+        bar.name=bar.token=None
+        bar.reading=True
+        bar.identified('其他未保存的姓名')
+        assert bar.name is None and not bar.automatic
+        bar.reading=True
+        bar.identified('张小明')
+        assert bar.name=='张小明'
+        bar.close()
+        app.st.data['box']=old
+    finally:app.copy,app.clipboard_matches=saved
+    ok('clipboard lock, mismatch, retry same ciphertext, previous contact and title precedence')
+
 def shortcut_tests(app,ok):
     import shortcuts as sc
     class Backend:
@@ -159,6 +220,133 @@ def shortcut_tests(app,ok):
     app.bindings.close()
     ok('custom shortcuts, swap, disable, collision, save failure rollback, reload and reset')
 
+def migration_tests(root,ok):
+    import migration
+    source=core.State(root/'old')
+    dest=core.State(root/'new')
+    peer=core.State(root/'correspondent')
+    prior=core.seal('旧电脑历史消息',core.card(source.me),peer.me)
+    source.rotate(keep_old=True)
+    source.add('联系人',core.card(peer.me))
+    source.book['联系人']['verified']=True
+    source.save()
+    sent=core.seal('发给原名片',core.card(source.me),peer.me)
+    local=core.seal('新电脑原有的消息',core.card(dest.me),peer.me)
+    dest.data['offline']=True
+    dest.save()
+    path=root/'test.mjb'
+    secret=migration.export_file(source,path,True)
+    blob=migration.read_file(path)
+    assert source.data['key'].encode() not in blob and secret.encode() not in blob
+    assert '联系人'.encode() not in blob
+    before=dest.path.read_bytes()
+    for packet,key in [(blob,'F'*32),(blob[:-1],secret),(blob[:-1]+bytes([blob[-1]^1]),secret)]:
+        try:migration.ImportPlan(dest,packet,key)
+        except ValueError:continue
+        raise AssertionError('invalid migration accepted')
+    plan=migration.ImportPlan(dest,blob,secret.replace('-',' ').lower())
+    assert plan.fingerprint==core.code(core.card(source.me))
+    assert dest.path.read_bytes()==before
+    write=dest._write
+    def fail(account):raise OSError('simulated failure')
+    dest._write=fail
+    try:plan.commit(dest)
+    except OSError:pass
+    else:raise AssertionError('failure not reported')
+    assert dest.path.read_bytes()==before and dest.decrypt(local)[1]=='新电脑原有的消息'
+    dest._write=write
+    plan.commit(dest)
+    dest=core.State(root/'new')
+    assert core.card(source.me)==core.card(dest.me)
+    assert dest.data['offline'] and not dest.book['联系人']['verified']
+    assert dest.decrypt(prior)[1]=='旧电脑历史消息'
+    assert dest.decrypt(sent)[1]=='发给原名片'
+    assert dest.decrypt(local)[1]=='新电脑原有的消息'
+    assert migration.ImportPlan(dest,blob,secret).skipped==1
+    backup,key=migration.pack(source,False)
+    assert not migration.unpack(backup,key)['contacts']
+    ok('encrypted migration, tamper, preview, rollback, old and local keys, no contact overwrite')
+
+def idle_worker(pipe,base):
+    import time
+    time.sleep(30)
+
+def current_worker(pipe,base):
+    pipe.send_bytes(b'current')
+    pipe.close()
+
+def startup_tests(ok):
+    import startup
+    class MemoryRegistry:
+        HKEY_CURRENT_USER,REG_SZ,KEY_QUERY_VALUE,KEY_SET_VALUE=1,2,3,4
+        data={}
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def OpenKey(self,root,key,reserved,access):
+            assert root==self.HKEY_CURRENT_USER and key==startup.RUN
+            return self
+        CreateKeyEx=OpenKey
+        def QueryValueEx(self,handle,name):
+            if name not in self.data:raise FileNotFoundError()
+            return self.data[name],self.REG_SZ
+        def SetValueEx(self,handle,name,reserved,kind,value):self.data[name]=value
+        def DeleteValue(self,handle,name):del self.data[name]
+    real=startup.winreg,startup.sys
+    startup.winreg=MemoryRegistry()
+    startup.sys=type('Bundled',(),{'frozen':True,'executable':r'C:\Test App\MiJian.exe'})
+    try:
+        assert not startup.enabled()
+        startup.set_enabled(True)
+        assert startup.enabled() and startup.command()==r'"C:\Test App\MiJian.exe" --startup'
+        startup.set_enabled(False)
+        assert not startup.enabled() and not startup.winreg.data
+    finally:startup.winreg,startup.sys=real
+    ok('sign-in enable and disable with mock registry, quoted path')
+
+def offline_tests(app,ok):
+    import network,sys,queue
+    original=network.worker
+    sys.addaudithook(network.guard)
+    events=queue.Queue()
+    test=network.UpdateTask(events)
+    network.worker=current_worker
+    try:
+        test.start('1.0.0')
+        event,(generation,(status,data))=events.get(timeout=15)
+        assert event=='checked' and generation==test.generation and status.startswith('已是最新版本')
+    finally:
+        test.stop()
+        network.worker=original
+    network.worker=idle_worker
+    try:
+        app.item=('test',)
+        app.check(True)
+        assert app.updater.process and app.busy
+        generation=app.updater.generation
+        app.net_button.invoke()
+        assert network.blocked and app.updater.process is None
+        assert app.updater.generation!=generation and not app.busy and app.item is None
+        assert core.State(app.st.path.parent).data['offline']
+        app.auto_check()
+        app.check(True)
+        app.install()
+        assert app.updater.process is None and not app.busy
+        for operation in [lambda:upgrade.check(force=True),lambda:upgrade.install(None),
+                          lambda:network.guard('socket.connect',(None,('192.0.2.1',443))),
+                          lambda:network.guard('urllib.Request',()),
+                          lambda:network.local_path(r'\\example.invalid\share\test.mjb')]:
+            try:operation()
+            except (ValueError,PermissionError):continue
+            raise AssertionError('network not blocked')
+        assert app.st.decrypt(core.seal('离线',core.card(app.st.me),app.st.me))[1]=='离线'
+        app.net_button.invoke()
+        assert not network.blocked and not core.State(app.st.path.parent).data['offline']
+    finally:
+        app.updater.stop()
+        network.worker=original
+        network.blocked=False
+    ok('offline switch, cancel worker, discard pending update, persistence and local use')
+
 def run():
     from app import App
     report=Path(tempfile.gettempdir())/'mijian-selftest.log'
@@ -190,13 +378,18 @@ def run():
                 else:raise AssertionError('accepted bad update')
                 ok('reject invalid signature')
                 rotation_tests(a,b,m,ok)
+                migration_tests(Path(tmp),ok)
                 guest=core.State(Path(tmp)/'guest')
                 guest.add('张小明',core.card(b.me))
                 r=tk.Tk();r.withdraw();app=App(r,guest,True)
                 for f in [app.mycard,app.contacts,app.settings,app.home]:f();r.update_idletasks()
                 bar_tests(app,b,ok)
                 chat_tests(app,b,ok)
+                result_tests(app,ok)
+                note_tests(app,ok)
                 shortcut_tests(app,ok)
+                startup_tests(ok)
+                offline_tests(app,ok)
                 r.destroy()
                 ok('Tk windows, QR, tray imports')
                 im=Image.new('RGB',(260,52),'white')

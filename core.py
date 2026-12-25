@@ -89,6 +89,15 @@ class State:
             tmp.unlink(missing_ok=True)
     def save(self):
         self._write(self.data)
+    def last_recipient(self):
+        token=self.data.get('last_recipient')
+        if token:
+            return next((name for name,f in self.book.items() if f['card']==token),None)
+    def remember(self,token):
+        if self.data.get('last_recipient')==token:return
+        account=dict(self.data,last_recipient=token)
+        self._write(account)
+        self.data=account
     def rotate(self,*,keep_old):
         """Commit the protected account before making a new identity active."""
         previous=self.data.get('previous',[])+[self.data['key']] if keep_old else []
@@ -117,6 +126,7 @@ class State:
         book=dict(self.book)
         book[name]=dict(card=token,verified=False)
         account=dict(self.data,book=book)
+        if self.last_recipient()==name:account.pop('last_recipient',None)
         self._write(account)
         self.data,self.book=account,book
     def add(self,name,s):

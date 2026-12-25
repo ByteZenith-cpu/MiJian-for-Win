@@ -39,6 +39,10 @@ class Setup {
 #if UNINSTALL
             if(running())return 1;
             if(MessageBox.Show("卸载密笺 for Win？本机身份和通讯录会保留。",Title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 0;
+            using(var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
+                if(run!=null && String.Equals(run.GetValue("MiJianForWin") as string,"\""+app+"\" --startup",StringComparison.OrdinalIgnoreCase))
+                    run.DeleteValue("MiJianForWin",false);
+            }
             foreach(string file in new string[]{desktop,menu,app,Path.Combine(home,"NOTICE.txt")})if(File.Exists(file))File.Delete(file);
             Registry.CurrentUser.DeleteSubKeyTree(SubKey,false);
             MessageBox.Show("已移除程序和快捷方式。本机身份与通讯录仍在。",Title);

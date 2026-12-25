@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'">
+<title>密笺 · 离线读信</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4fa;color:#131c40;font:16px/1.7 system-ui,"Microsoft YaHei UI",sans-serif}
+main{width:min(92%,540px);margin:8vh auto 32px}header{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+svg{background:#282abd;border-radius:11px;padding:7px;width:38px;height:38px}
+aside{margin-left:auto;font-size:13px;color:#526080;font-weight:500}article{margin-top:20px;background:white;border-radius:20px;padding:clamp(18px,5vw,36px);box-shadow:0 12px 38px #1b28600c}
+h1{font-size:26px;margin:0 0 8px}p,footer{margin:4px 0 16px;color:#53617a;font-size:14px}
+label{display:block;font-weight:600;font-size:14px}textarea,input,button,pre{font:inherit;border-radius:10px;display:block;width:100%;padding:10px 13px}
+textarea,input{background:#f6f7fc;color:inherit;border:1px solid #dbe0f0;margin:6px 0 14px}
+textarea{resize:vertical;min-height:100px;font-family:monospace;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #999bff}button{border:0;background:#282abd;color:white;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6}button.secondary{color:#282abd;background:#eef0ff}nav{display:grid;grid-template-columns:1fr 2fr;gap:12px}
+#status{color:#9a253c;font-size:14px;margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f7fc;max-height:48vh;overflow:auto;user-select:text}
+[hidden]{display:none!important}footer{margin-top:16px;text-align:center;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<header><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.9" aria-hidden="true"><rect x="2" y="9" width="20" height="13" rx="3"/><path d="M7 9V7a5 5 0 0 1 10 0v2M6 14h2m3 0h2m3 0h2M7 18h10"/></svg>密笺<aside>离线读信 · MJN1</aside></header>
+<article>
+<section id="entry">
+<h1>读给自己的密信</h1>
+<p>仅支持「给自己」生成的备忘录。在可信设备上打开官方文件后，可断网使用。</p>
+<label for="token">备忘录密文</label>
+<textarea id="token" rows="4" placeholder="粘贴完整的 MJN1. 密文" maxlength="65536" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+<label for="phrase">备忘录口令</label>
+<input type="password" id="phrase" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入写信时设置的专用口令" maxlength="512">
+<div id="status" role="alert"></div>
+<nav><button id="clear" class="secondary">清空</button><button id="open">解密阅读</button></nav>
+</section>
+<section id="view" hidden>
+<h1>给自己的密信</h1><p>60 秒后或切换到后台时隐藏。</p>
+<pre id="message" tabindex="0" translate="no"></pre>
+<button id="close">立即隐藏</button>
+</section>
+</article>
+<footer>仅在本机解密。请将口令与密文分开保管。</footer>
+</main>
+<script>
+'use strict';
+async function decryptNote(text, password) {
+  const token = text.replace(/\s/g, '');
+  if (text.length > 65536 || !token.startsWith('MJN1.')) throw Error();
+  const data = atob(token.slice(5));
+  if (data.length < 45 || data.length > 32812 || btoa(data) !== token.slice(5)) throw Error();
+  const bytes = Uint8Array.from(data, c => c.charCodeAt(0));
+  const enc = new TextEncoder();
+  const raw = enc.encode(password.normalize('NFC'));
+  const material = await crypto.subtle.importKey('raw',raw,'PBKDF2',false,['deriveKey']);
+  raw.fill(0);
+  const key = await crypto.subtle.deriveKey(
+    {name:'PBKDF2',salt:bytes.slice(0,16),iterations:600000,hash:'SHA-256'},
+    material,{name:'AES-GCM',length:256},false,['decrypt']);
+  const result = await crypto.subtle.decrypt(
+    {name:'AES-GCM',iv:bytes.slice(16,28),additionalData:enc.encode('MJN1.'),tagLength:128},
+    key,bytes.slice(28));
+  return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(result);
+}
+const el = id => document.getElementById(id);
+let generation = 0, timer;
+function clearNote() {
+  generation++;
+  clearTimeout(timer);
+  el('message').textContent = el('phrase').value = el('token').value = el('status').textContent = '';
+  el('view').hidden = true;
+  el('entry').hidden = false;
+  el('open').disabled = false;
+}
+async function readNote() {
+  if (el('open').disabled) return;
+  if (!globalThis.crypto?.subtle) {
+    el('status').textContent = '浏览器不支持本地解密。请用新版 Edge、Chrome 或密笺 Windows 版。';
+    return;
+  }
+  if (!el('token').value.trim() || !el('phrase').value) {
+    el('status').textContent = '请填写完整密文和口令。';
+    return;
+  }
+  const current = ++generation;
+  el('open').disabled = true;
+  el('status').textContent = '正在本机解密…';
+  try {
+    const task = decryptNote(el('token').value,el('phrase').value);
+    el('phrase').value = '';
+    const plain = await task;
+    if (current !== generation || document.hidden) return;
+    el('token').value = '';
+    el('entry').hidden = true;
+    el('view').hidden = false;
+    el('message').textContent = plain;
+    el('close').focus();
+    timer = setTimeout(clearNote,60000);
+  } catch {
+    if (current === generation) el('status').textContent = '解密失败。请核对口令及完整的 MJN1. 密文。';
+  } finally {
+    if (current === generation) el('open').disabled = false;
+  }
+}
+el('open').onclick = readNote;
+el('close').onclick = el('clear').onclick = clearNote;
+el('phrase').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) readNote(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') clearNote(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (!el('view').hidden || el('open').disabled) clearNote();
+  else el('phrase').value = '';
+});
+window.addEventListener('pagehide',clearNote);
+</script>
+</body>
+</html>

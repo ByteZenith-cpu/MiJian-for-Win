@@ -1,5 +1,6 @@
 *.spec
 *.dpapi
+*.mjb
 *.pem
 *.key
 *.exe

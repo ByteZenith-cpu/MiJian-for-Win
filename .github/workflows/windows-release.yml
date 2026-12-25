@@ -33,8 +33,8 @@ jobs:
           m = json.loads((p/"version.json").read_bytes())
           if m["app"]!="mijian-windows-x64" or "v"+m["version"]!=os.environ["TAG"]: raise ValueError("Version mismatch")
           sums=[]
-          for name,field in [("MiJian-Setup.exe","setup_sha256"),("MiJian.exe","sha256")]:
-              data=(p/name).read_bytes()
+          for name,field in [("MiJian-Setup.exe","setup_sha256"),("MiJian.exe","sha256"),("MiJian-Reader.html","reader_sha256")]:
+              data=((pathlib.Path("source") if field=="reader_sha256" else p)/name).read_bytes()
               if hashlib.sha256(data).hexdigest()!=m[field]: raise ValueError("Hash mismatch")
               sums.append(m[field]+"  "+name)
           pathlib.Path("SHA256SUMS.txt").write_text("\n".join(sums)+"\n")
@@ -42,4 +42,4 @@ jobs:
           minor="$(echo "${TAG#v}" | cut -d. -f1-2)"
           gh release create "$TAG" --repo "$REPO" --verify-tag --latest \
             --title "密笺 for Win $minor · $TAG" --notes-file source/RELEASE.md \
-            channel/MiJian-Setup.exe channel/MiJian.exe SHA256SUMS.txt channel/version.json channel/version.sig
+            channel/MiJian-Setup.exe channel/MiJian.exe source/MiJian-Reader.html SHA256SUMS.txt channel/version.json channel/version.sig

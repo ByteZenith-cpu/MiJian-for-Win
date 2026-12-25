@@ -4,6 +4,7 @@ import tkinter as tk
 from PIL import ImageTk,Image
 import desktop as d
 import shortcuts as sc
+from cipherbox import CipherBox
 from core import match,seal,card,need
 
 BLUE='#272CC4'
@@ -75,6 +76,7 @@ def read_bar(app,author,body,h):
 class InputBar:
     def __init__(self,app,h=None,name=None):
         self.app,self.h=app,h
+        app.clear_result()
         self.name=self.token=None
         self.automatic=False
         self.identity=card(app.st.me)
@@ -123,7 +125,7 @@ class InputBar:
         self.reset_timer()
         if name:self.select(name,False)
         elif h:self.identify()
-        else:self.no_match('请选择收件人')
+        else:self.fallback('请选择收件人')
         reveal(w,t)
         w.after(300,self.check_focus)
 
@@ -153,11 +155,11 @@ class InputBar:
         # Capture before taking focus, then run OCR without blocking composition.
         region=self.app.st.data['box']
         if not region:
-            self.no_match('请在状态栏框选姓名' if self.app.shortcuts['T']==sc.OFF else '按 '+self.app.key_label('T')+' 框选姓名')
+            self.fallback('请在状态栏框选姓名' if self.app.shortcuts['T']==sc.OFF else '按 '+self.app.key_label('T')+' 框选姓名')
             return
         try:image=d.capture(self.h,region)
         except Exception:
-            self.no_match('标题不可用，请手选联系人')
+            self.fallback('标题不可用，请手选联系人')
             return
         self.reading=True
         def work():
@@ -171,7 +173,16 @@ class InputBar:
         self.reading=False
         name=match(title,self.app.st.book)
         if name:self.select(name,True)
+        elif not title:self.fallback('未识别，请手选联系人')
         else:self.no_match('未匹配，请手选联系人')
+
+    def fallback(self,reason):
+        name=self.app.st.last_recipient()
+        if not name:return self.no_match(reason)
+        self.select(name,False)
+        suffix='' if self.app.st.book[name]['verified'] else ' · 待核对'
+        self.hint.config(text='上次联系人'+suffix,fg='#96521B')
+        if self.win.winfo_viewable():d.position_bar(self.win,self.win.anchor)
 
     def no_match(self,reason):
         self.pick.config(text='选联系人 ▾')
@@ -254,15 +265,28 @@ class InputBar:
             body=self.validate()
             if self.action['state']=='disabled':return 'break'
             encrypted=seal(body,self.token,st.me)
-            self.app.copy(encrypted)
         except Exception:
-            self.hint.config(text='未完成，请检查名片及剪贴板',fg=RED)
+            self.hint.config(text='未完成，请检查名片及正文',fg=RED)
             return 'break'
+        try:st.remember(self.token)
+        except OSError:pass
+        anchor=self.win.anchor
         self.close()
+        w,head=surface(self.app,anchor)
+        self.app.result=w
+        label(head,'已加密给  '+self.name,14,INK,True,wraplength=265).pack(side='left')
+        close=label(head,'×',20,GRAY,cursor='hand2')
+        close.pack(side='right')
+        close.bind('<Button-1>',lambda e:self.app.clear_result())
+        w.bind('<Escape>',lambda e:self.app.clear_result())
+        self.output=CipherBox(w,self.app,encrypted)
+        d.position_bar(w,anchor)
+        w.deiconify()
+        copied=self.output.copy()
         if self.h:d.u.SetForegroundWindow(d.w.HWND(self.h))
-        if self.automatic and peer.get('verified'):
-            self.app.r.after(300,lambda:self.insert(encrypted))
-        else:notice(self.app,'密文已复制，请手动粘贴',self.win.anchor)
+        if copied and self.automatic and peer.get('verified'):
+            w.after(300,lambda:self.insert(encrypted))
+        elif copied:self.output.status.config(text='已复制密文，请手动粘贴')
         return 'break'
 
     def insert(self,encrypted):
@@ -274,5 +298,6 @@ class InputBar:
             need(match(d.title(self.h,st.data['box']),st.book)==self.name)
             need(d.clipboard()==encrypted)
             d.paste(self.h)
+            if hasattr(self,'output'):self.output.status.config(text='已尝试填入，请检查微信')
         except Exception:
-            notice(self.app,'未填入，请核对会话和剪贴板',self.win.anchor)
+            if hasattr(self,'output'):self.output.status.config(text='未填入，请核对会话并手动复制',fg=RED)

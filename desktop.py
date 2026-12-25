@@ -106,13 +106,13 @@ async def recognize(image):
     return lines[0]
 def title(h,region):
     return asyncio.run(recognize(capture(h,region)))
-def clipboard():
+def clipboard(limit=4096):
     if not u.OpenClipboard(None):return ''
     try:
         handle=w.HANDLE(u.GetClipboardData(13))
         if not handle.value:return ''
         n=k.GlobalSize(handle)
-        if n<4 or n>8192:return ''
+        if n<4 or n>2*(limit+8):return ''
         addr=k.GlobalLock(handle)
         if not addr:return ''
         try:return c.wstring_at(addr,n//2).partition('\0')[0].strip()
