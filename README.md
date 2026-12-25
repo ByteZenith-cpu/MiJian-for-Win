@@ -8,7 +8,7 @@
 
 Windows 10 / 11 x64　·　1.3.0 公开测试版　·　MIT 开源
 
-[下载安装版 EXE](https://github.com/ByteZenith-cpu/MiJian-for-Win/releases/latest/download/MiJian-Setup.exe)　 · 　[图文使用指南](GUIDE.md)　 · 　[全部发行版](https://github.com/ByteZenith-cpu/MiJian-for-Win/releases)
+[下载安装版 EXE](https://github.com/ByteZenith-cpu/MiJian-for-Win/releases/latest/download/MiJian-Setup.exe)　 · 　[图文使用指南](GUIDE.md)　 · 　[功能预告](#功能预告)　 · 　[全部发行版](https://github.com/ByteZenith-cpu/MiJian-for-Win/releases)
 
 </div>
 
@@ -113,6 +113,19 @@ Windows 10 / 11 x64　·　1.3.0 公开测试版　·　MIT 开源
 私钥和通讯录由 Windows 当前用户的 DPAPI 保护。启动时默认检查更新，可在「设置与更新」关闭。更新从 GitHub 下载，安装前校验签名，无需登录。安装程序尚无 Windows Authenticode 发布者证书。
 
 </details>
+
+## 功能预告
+
+以下功能和改进仍在规划中，具体上线时间尚未确定。
+
+1. **群聊加密**　一次写好消息，发到群里，只有你选定的群成员能解密阅读。
+2. **前向保密**　即使将来长期私钥泄露，也能保护此前已经结束的会话内容。
+3. **文件加密**　在本机加密照片、文档等文件，再通过微信或邮件发送给指定好友。
+4. **多种加密模式**　保留简单易用的默认设置，为有更高保密需求的用户提供可选的高安全模式，并说明各模式的适用场景。
+5. **提高 OCR 识别准确率**　改善中文备注、中英文混排和不同显示缩放下的姓名识别，减少手动选择联系人的次数。
+6. **在线分享公钥**　让好友更方便地交换公开名片、核对安全码。私钥留在本机，开启「禁止联网」时仍可手动交换名片。
+
+最希望先用上哪一项？欢迎在 [Issues](https://github.com/ByteZenith-cpu/MiJian-for-Win/issues) 里告诉我们。
 
 ## 开源与反馈
 
